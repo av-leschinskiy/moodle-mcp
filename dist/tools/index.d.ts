@@ -7,6 +7,7 @@ import { courseTools } from './course.js';
 import { comparisonTools } from './comparison.js';
 import { editorTools } from './material-editor.js';
 import { filesTools } from './files.js';
+import { progressTools } from './progress.js';
 import { gradingTools } from './grading.js';
 import { siteTools } from './site.js';
 export declare const allTools: {
@@ -150,6 +151,7 @@ export declare const allTools: {
         reviewSummary: {
             needsAttention: number;
             waitingForStudent: number;
+            commentsPartial: number;
             commentsUnavailable: number;
             byReview: Partial<Record<import("../utils/review-state.js").ReviewState, number>>;
         };
@@ -177,6 +179,7 @@ export declare const allTools: {
             studentCommentAt: string | null;
             extension: boolean;
             suspended?: boolean;
+            commentsPartial?: boolean;
             commentsUnavailable?: boolean;
         }[];
     }>;
@@ -195,6 +198,7 @@ export declare const allTools: {
         reviewSummary: {
             needsAttention: number;
             waitingForStudent: number;
+            commentsPartial: number;
             commentsUnavailable: number;
             byReview: Partial<Record<import("../utils/review-state.js").ReviewState, number>>;
         };
@@ -214,24 +218,34 @@ export declare const allTools: {
             teacherCommentAt: string | null;
             studentCommentAt: string | null;
             suspended?: boolean;
+            commentsPartial?: boolean;
             commentsUnavailable?: boolean;
         }[];
     }>;
     readonly moodle_get_submission: import("./types.js").ToolDef<import("zod").ZodObject<{
         assignmentId: import("zod").ZodNumber;
         userId: import("zod").ZodNumber;
+        attemptNumber: import("zod").ZodOptional<import("zod").ZodNumber>;
     }, "strip", import("zod").ZodTypeAny, {
         assignmentId: number;
         userId: number;
+        attemptNumber?: number | undefined;
     }, {
         assignmentId: number;
         userId: number;
+        attemptNumber?: number | undefined;
     }>, import("zod").ZodTypeAny, {
         assignmentId: number;
         userId: number;
         fullname: string;
         status: string;
         attempt: number;
+        gradingState: {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        };
+        commentsPartial: boolean;
         previousAttempts: number;
         submittedAt: string | null;
         modifiedAt: string | null;
@@ -313,9 +327,9 @@ export declare const allTools: {
             package: string;
             version: string;
         };
-        availableFunctions: ("core_comment_add_comments" | "core_comment_get_comments" | "core_course_get_contents" | "core_course_get_course_module" | "core_course_get_course_module_by_instance" | "core_enrol_get_users_courses" | "core_webservice_get_site_info" | "mod_assign_get_assignments" | "mod_assign_get_grades" | "mod_assign_get_participant" | "mod_assign_get_submission_status" | "mod_assign_get_submissions" | "mod_assign_list_participants" | "mod_assign_revert_submissions_to_draft" | "mod_assign_save_grade" | "mod_assign_submit_grading_form" | "mod_feedback_get_analysis" | "mod_page_get_pages_by_courses")[];
+        availableFunctions: ("core_comment_add_comments" | "core_comment_get_comments" | "core_course_get_contents" | "core_course_get_course_module" | "core_course_get_course_module_by_instance" | "core_enrol_get_users_courses" | "core_webservice_get_site_info" | "gradereport_user_get_grade_items" | "gradereport_user_get_grades_table" | "mod_assign_get_assignments" | "mod_assign_get_grades" | "mod_assign_get_participant" | "mod_assign_get_submission_status" | "mod_assign_get_submissions" | "mod_assign_list_participants" | "mod_assign_revert_submissions_to_draft" | "mod_assign_save_grade" | "mod_assign_save_user_extensions" | "mod_assign_submit_grading_form" | "mod_feedback_get_analysis" | "mod_page_get_pages_by_courses")[];
         permissionScope: string;
-        missingFunctions: ("core_comment_add_comments" | "core_comment_get_comments" | "core_course_get_contents" | "core_course_get_course_module" | "core_course_get_course_module_by_instance" | "core_enrol_get_users_courses" | "core_webservice_get_site_info" | "mod_assign_get_assignments" | "mod_assign_get_grades" | "mod_assign_get_participant" | "mod_assign_get_submission_status" | "mod_assign_get_submissions" | "mod_assign_list_participants" | "mod_assign_revert_submissions_to_draft" | "mod_assign_save_grade" | "mod_assign_submit_grading_form" | "mod_feedback_get_analysis" | "mod_page_get_pages_by_courses")[];
+        missingFunctions: ("core_comment_add_comments" | "core_comment_get_comments" | "core_course_get_contents" | "core_course_get_course_module" | "core_course_get_course_module_by_instance" | "core_enrol_get_users_courses" | "core_webservice_get_site_info" | "gradereport_user_get_grade_items" | "gradereport_user_get_grades_table" | "mod_assign_get_assignments" | "mod_assign_get_grades" | "mod_assign_get_participant" | "mod_assign_get_submission_status" | "mod_assign_get_submissions" | "mod_assign_list_participants" | "mod_assign_revert_submissions_to_draft" | "mod_assign_save_grade" | "mod_assign_save_user_extensions" | "mod_assign_submit_grading_form" | "mod_feedback_get_analysis" | "mod_page_get_pages_by_courses")[];
         uploadFiles: boolean | null;
         maxUploadBytes: number | null;
     }>;
@@ -414,13 +428,88 @@ export declare const allTools: {
         fileUrl: string;
         destDir: string;
     }>, import("zod").ZodTypeAny, {
-        path: string;
         bytes: number;
+        sha256: string;
         mimeType: string | null;
+        path: string;
+    }>;
+    readonly moodle_download_submission_files: import("./types.js").ToolDef<import("zod").ZodObject<{
+        assignmentId: import("zod").ZodNumber;
+        userId: import("zod").ZodNumber;
+        destDir: import("zod").ZodEffects<import("zod").ZodString, string, string>;
+        attemptNumber: import("zod").ZodOptional<import("zod").ZodNumber>;
+        expectedSubmission: import("zod").ZodOptional<import("zod").ZodString>;
+    }, "strip", import("zod").ZodTypeAny, {
+        assignmentId: number;
+        userId: number;
+        destDir: string;
+        attemptNumber?: number | undefined;
+        expectedSubmission?: string | undefined;
+    }, {
+        assignmentId: number;
+        userId: number;
+        destDir: string;
+        attemptNumber?: number | undefined;
+        expectedSubmission?: string | undefined;
+    }>, import("zod").ZodTypeAny, {
+        assignmentId: number;
+        userId: number;
+        attempt: number;
+        directory: string;
+        files: {
+            name: string;
+            sourcePath: string;
+            bytes: number;
+            sha256: string;
+            reused: boolean;
+            path: string;
+        }[];
+    }>;
+    readonly moodle_get_participant_progress: import("./types.js").ToolDef<import("zod").ZodObject<{
+        courseId: import("zod").ZodNumber;
+        userId: import("zod").ZodNumber;
+    }, "strip", import("zod").ZodTypeAny, {
+        courseId: number;
+        userId: number;
+    }, {
+        courseId: number;
+        userId: number;
+    }>, import("zod").ZodTypeAny, {
+        courseId: number;
+        userId: number;
+        items: {
+            id: number;
+            cmid: number | null;
+            type: string;
+            module: string | null;
+            name: string | null;
+            grade: number | null;
+            display: string;
+            min: number | null;
+            max: number | null;
+            passGrade: number | null;
+            thresholdStatus: string;
+            state: string;
+            gradedAt: string | null;
+            hidden: boolean;
+        }[];
     }>;
     readonly moodle_save_grade: import("./types.js").ToolDef<import("zod").ZodObject<{
         assignmentId: import("zod").ZodNumber;
         userId: import("zod").ZodNumber;
+        expectedState: import("zod").ZodObject<{
+            attempt: import("zod").ZodNumber;
+            submission: import("zod").ZodString;
+            feedback: import("zod").ZodString;
+        }, "strip", import("zod").ZodTypeAny, {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        }, {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        }>;
         grade: import("zod").ZodNumber;
         feedback: import("zod").ZodString;
         feedbackFormat: import("zod").ZodDefault<import("zod").ZodEnum<["plain", "markdown", "html"]>>;
@@ -441,6 +530,11 @@ export declare const allTools: {
     }, "strip", import("zod").ZodTypeAny, {
         assignmentId: number;
         userId: number;
+        expectedState: {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        };
         grade: number;
         feedback: string;
         feedbackFormat: "html" | "markdown" | "plain";
@@ -455,6 +549,11 @@ export declare const allTools: {
     }, {
         assignmentId: number;
         userId: number;
+        expectedState: {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        };
         grade: number;
         feedback: string;
         feedbackFormat?: "html" | "markdown" | "plain" | undefined;
@@ -503,7 +602,7 @@ export declare const allTools: {
             text: string;
         } | null;
     }>;
-    readonly moodle_revert_submission_to_draft: import("./types.js").ToolDef<import("zod").ZodObject<{
+    readonly moodle_get_resubmission_window: import("./types.js").ToolDef<import("zod").ZodObject<{
         assignmentId: import("zod").ZodNumber;
         userId: import("zod").ZodNumber;
     }, "strip", import("zod").ZodTypeAny, {
@@ -513,6 +612,63 @@ export declare const allTools: {
         assignmentId: number;
         userId: number;
     }>, import("zod").ZodTypeAny, {
+        window: "closed" | "disabled" | "locked" | "not_open_yet" | "open" | "unknown";
+        dateSource: string;
+        opensAt: string | null;
+        dueAt: string | null;
+        cutoffAt: string | null;
+        extensionDueAt: string | null;
+        effectiveDueAt: string | null;
+        acceptsUntil: string | null;
+        groupSubmission: boolean;
+        assignmentId: number;
+        userId: number;
+    }>;
+    readonly moodle_grant_extension: import("./types.js").ToolDef<import("zod").ZodObject<{
+        assignmentId: import("zod").ZodNumber;
+        userId: import("zod").ZodNumber;
+        extensionDueAt: import("zod").ZodString;
+        expectedExtensionDueAt: import("zod").ZodNullable<import("zod").ZodString>;
+    }, "strip", import("zod").ZodTypeAny, {
+        assignmentId: number;
+        userId: number;
+        extensionDueAt: string;
+        expectedExtensionDueAt: string | null;
+    }, {
+        assignmentId: number;
+        userId: number;
+        extensionDueAt: string;
+        expectedExtensionDueAt: string | null;
+    }>, import("zod").ZodTypeAny, {
+        assignmentId: number;
+        userId: number;
+        extensionDueAt: string | null;
+        changed: boolean;
+    }>;
+    readonly moodle_revert_submission_to_draft: import("./types.js").ToolDef<import("zod").ZodObject<{
+        assignmentId: import("zod").ZodNumber;
+        userId: import("zod").ZodNumber;
+        verifiedWindowInMoodle: import("zod").ZodOptional<import("zod").ZodBoolean>;
+    }, "strip", import("zod").ZodTypeAny, {
+        assignmentId: number;
+        userId: number;
+        verifiedWindowInMoodle?: boolean | undefined;
+    }, {
+        assignmentId: number;
+        userId: number;
+        verifiedWindowInMoodle?: boolean | undefined;
+    }>, import("zod").ZodTypeAny, {
+        window: {
+            window: "closed" | "disabled" | "locked" | "not_open_yet" | "open" | "unknown";
+            dateSource: string;
+            opensAt: string | null;
+            dueAt: string | null;
+            cutoffAt: string | null;
+            extensionDueAt: string | null;
+            effectiveDueAt: string | null;
+            acceptsUntil: string | null;
+            groupSubmission: boolean;
+        };
         reverted: boolean;
         assignmentId: number;
         userId: number;
@@ -520,5 +676,5 @@ export declare const allTools: {
         modifiedAt: string | null;
     }>;
 };
-export { comparisonTools, courseTools, editorTools, assignmentsTools, filesTools, gradingTools, siteTools, };
+export { progressTools, comparisonTools, courseTools, editorTools, assignmentsTools, filesTools, gradingTools, siteTools, };
 //# sourceMappingURL=index.d.ts.map

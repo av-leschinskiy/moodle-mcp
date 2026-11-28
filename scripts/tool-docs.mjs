@@ -31,6 +31,7 @@ const CATEGORIES = [
   ['courseTools','Course materials','ordered course outline, pages and feedback survey aggregates'],
   ['comparisonTools','Course copies','compare material titles, dates and link targets across two courses'],
   ['editorTools','Material editing','preview and apply changes through signed-in Chrome'],
+  ['progressTools','Participant progress','course gradebook and passing thresholds'],
   ['filesTools', 'Files', 'downloading submission files to disk'],
   ['gradingTools', 'Grading', 'grade and feedback, submission comment, returning a submission for rework'],
 ];

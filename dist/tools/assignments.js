@@ -2,6 +2,7 @@
  * Задания (mod_assign): список заданий курса, сдачи участников, одна сдача
  * целиком.
  */
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { WS } from '../api/functions.js';
 import { getMoodleClient, MoodleRequestError } from '../api/moodle-client.js';
@@ -30,7 +31,7 @@ function cleanFileUrl(fileUrl) {
         return fileUrl;
     }
 }
-function compactFiles(plugins, excludeAreas = []) {
+export function compactFiles(plugins, excludeAreas = []) {
     return (plugins ?? []).flatMap((p) => (p.fileareas ?? [])
         .filter((fa) => !excludeAreas.includes(fa.area))
         .flatMap((fa) => (fa.files ?? []).map((f) => ({
@@ -59,8 +60,48 @@ function latestByUser(items) {
     }
     return map;
 }
-export function fetchSubmissionStatus(assignmentId, userId, options) {
-    return getMoodleClient().call(WS.submissionStatus, { assignid: assignmentId, userid: userId }, options);
+export async function fetchSubmissionStatus(assignmentId, userId, options) {
+    const result = await getMoodleClient().call(WS.submissionStatus, { assignid: assignmentId, userid: userId }, options);
+    if (result.warnings?.length)
+        throw new Error(result.warnings.map((w) => w.message).join(' '));
+    return result;
+}
+export function selectAttempt(status, attemptNumber = -1) {
+    const latest = status.lastattempt;
+    const current = latest?.teamsubmission ?? latest?.submission;
+    const latestAttempt = current?.attemptnumber ?? 0;
+    if (attemptNumber === -1 || attemptNumber === (current?.attemptnumber ?? 0))
+        return { sub: current, feedback: status.feedback, latestAttempt, current: true };
+    const old = status.previousattempts?.find((x) => x.attemptnumber === attemptNumber);
+    if (!old?.submission)
+        throw new Error('Requested attempt is unavailable. Read the submission again.');
+    const feedback = {
+        ...(old.grade && { grade: old.grade }),
+        plugins: old.feedbackplugins ?? [],
+    };
+    return { sub: old.submission, feedback, latestAttempt, current: false };
+}
+const hashField = z.string().regex(/^[a-f0-9]{64}$/);
+export const gradingStateSchema = z
+    .object({ attempt: z.number().int().nonnegative(), submission: hashField, feedback: hashField })
+    .describe('Copy gradingState from the reviewed moodle_get_submission result before asking the teacher to confirm.');
+export function gradingState(assignmentId, userId, selected) {
+    const { sub, feedback } = selected;
+    const digest = (value) => createHash('sha256')
+        .update(JSON.stringify([getMoodleClient().siteUrl, assignmentId, userId, value]))
+        .digest('hex');
+    const pluginState = (plugins) => (plugins ?? []).map((p) => [p.type, p.editorfields ?? [], compactFiles([p])]);
+    return {
+        attempt: sub?.attemptnumber ?? 0,
+        submission: digest([
+            selected.latestAttempt,
+            sub?.id,
+            sub?.status,
+            sub?.timemodified,
+            pluginState(sub?.plugins),
+        ]),
+        feedback: digest([feedback?.grade, pluginState(feedback?.plugins)]),
+    };
 }
 /**
  * Имя участника задания. mod_assign_get_participant учитывает фильтр и настройки
@@ -118,18 +159,37 @@ export function compactComment(c) {
 const MAX_COMMENT_PAGES = 20;
 async function fetchComments(cmid, submissionId, options) {
     const area = commentArea(cmid, submissionId);
-    const comments = [];
+    const byId = new Map();
+    let complete = false;
     for (let page = 0; page < MAX_COMMENT_PAGES; page++) {
-        const resp = await getMoodleClient().call(WS.comments, { ...area, page, sortdirection: 'ASC' }, options);
-        comments.push(...resp.comments);
-        if (resp.comments.length === 0 || comments.length >= (resp.count ?? comments.length))
+        options?.signal?.throwIfAborted();
+        const countBefore = byId.size;
+        let resp;
+        try {
+            resp = await getMoodleClient().call(WS.comments, { ...area, page, sortdirection: 'DESC' }, options);
+        }
+        catch (err) {
+            if (!byId.size || options?.signal?.aborted)
+                throw err;
+            break;
+        }
+        for (const comment of resp.comments)
+            byId.set(comment.id, comment);
+        if (resp.count !== undefined && byId.size >= resp.count) {
+            complete = true;
+            break;
+        }
+        if (!resp.comments.length) {
+            complete = resp.count === undefined;
+            break;
+        }
+        if (byId.size === countBefore)
             break;
     }
-    return comments;
-}
-async function fetchSubmissionComments(assignmentId, submissionId, options) {
-    const cmid = await assignmentCmid(assignmentId, options);
-    return (await fetchComments(cmid, submissionId, options)).map(compactComment);
+    return {
+        items: [...byId.values()].sort((a, b) => a.timecreated - b.timecreated || a.id - b.id),
+        complete,
+    };
 }
 /** Сколько запросов комментариев идёт к сайту одновременно. */
 const COMMENT_CONCURRENCY = 8;
@@ -204,7 +264,7 @@ async function collectSubmissionRows(assignmentId, cmid, options) {
             gradeValue !== null &&
             grade.attemptnumber === (sub?.attemptnumber ?? 0);
         const comments = commentsByUser.get(p.id);
-        const marked = (comments ?? []).map((c) => ({
+        const marked = (comments?.items ?? []).map((c) => ({
             at: c.timecreated,
             byTeacher: c.userid !== p.id,
         }));
@@ -232,6 +292,7 @@ async function collectSubmissionRows(assignmentId, cmid, options) {
             studentCommentAt: lastAt(false),
             extension: p.grantedextension,
             ...(p.suspended ? { suspended: true } : {}),
+            ...(comments && !comments.complete ? { commentsPartial: true } : {}),
             ...(comments === null ? { commentsUnavailable: true } : {}),
         };
     });
@@ -254,8 +315,8 @@ const ROW_MATCHES = {
     graded: (r) => r.grade !== null,
     not_submitted: (r) => r.status !== 'submitted',
     draft: (r) => r.status === 'draft',
-    needs_attention: (r) => NEEDS_ATTENTION.includes(r.review),
-    open: (r) => OPEN.includes(r.review),
+    needs_attention: (r) => Boolean(r.commentsPartial) || NEEDS_ATTENTION.includes(r.review),
+    open: (r) => Boolean(r.commentsPartial) || OPEN.includes(r.review),
 };
 /** Расшифровка состояний для описаний тулов: одна на оба тула. */
 const REVIEW_STATES_HELP = 'review is what the submission needs from the teacher, computed from the submission, grade ' +
@@ -277,6 +338,7 @@ const REVIEW_STATES_HELP = 'review is what the submission needs from the teacher
     'open = needs_attention plus awaiting_student and rework. teacherCommentAt / ' +
     'studentCommentAt — time of the last comment by a teacher / by the student; ' +
     'reviewSummary counts all rows before filtering, including waitingForStudent and rows with unavailable comments. ' +
+    'Partial comment histories have commentsPartial: true and stay in needs_attention and open for manual review. ' +
     'commentsUnavailable: true — comments could not be read, review relies on times only.';
 export function assignmentSummary(a) {
     return {
@@ -317,6 +379,7 @@ function reviewSummary() {
     return {
         needsAttention: 0,
         waitingForStudent: 0,
+        commentsPartial: 0,
         commentsUnavailable: 0,
         byReview: {},
     };
@@ -324,7 +387,9 @@ function reviewSummary() {
 function countReviews(summary, rows) {
     for (const row of rows) {
         summary.byReview[row.review] = (summary.byReview[row.review] ?? 0) + 1;
-        if (NEEDS_ATTENTION.includes(row.review))
+        if (row.commentsPartial)
+            summary.commentsPartial++;
+        if (ROW_MATCHES.needs_attention(row))
             summary.needsAttention++;
         else if (OPEN.includes(row.review))
             summary.waitingForStudent++;
@@ -463,6 +528,7 @@ export const assignmentsTools = {
                         teacherCommentAt: r.teacherCommentAt,
                         studentCommentAt: r.studentCommentAt,
                         ...(r.suspended ? { suspended: true } : {}),
+                        ...(r.commentsPartial ? { commentsPartial: true } : {}),
                         ...(r.commentsUnavailable ? { commentsUnavailable: true } : {}),
                     });
                 }
@@ -484,9 +550,18 @@ export const assignmentsTools = {
         description: 'Full submission of one participant: status and attempt number, time, online text ' +
             '(as plain text), attached files (name, size, url for moodle_download_file), ' +
             'current grade, teacher feedback and submission comments (the conversation between the ' +
-            'student and teachers; null if comments are unavailable for the assignment).',
+            'student and teachers; null if comments are unavailable for the assignment). commentsPartial flags an incomplete thread. Keep gradingState with the reviewed work for moodle_save_grade.',
         annotations: { readOnlyHint: true, idempotentHint: true },
-        inputSchema: z.object({ assignmentId: assignmentIdSchema, userId: userIdSchema }),
+        inputSchema: z.object({
+            assignmentId: assignmentIdSchema,
+            userId: userIdSchema,
+            attemptNumber: z
+                .number()
+                .int()
+                .nonnegative()
+                .optional()
+                .describe('Specific attempt; omit for latest.'),
+        }),
         async execute(args, signal) {
             const opts = reqOpts(signal);
             const [status, fullname] = await Promise.all([
@@ -494,15 +569,18 @@ export const assignmentsTools = {
                 participantName(args.assignmentId, args.userId, opts),
             ]);
             const last = status.lastattempt;
-            const sub = last?.submission ?? last?.teamsubmission;
-            const feedback = status.feedback;
+            const selected = selectAttempt(status, args.attemptNumber);
+            const { sub, feedback } = selected;
             const gradeValue = parseGrade(feedback?.grade?.grade);
             // Комментарии к сдаче — отдельный плагин, его может не быть на сайте или
             // в задании. Тогда поле null, а сдача всё равно читается.
             let comments = [];
+            let commentsPartial = false;
             if (sub) {
                 try {
-                    comments = await fetchSubmissionComments(args.assignmentId, sub.id, opts);
+                    const thread = await fetchComments(await assignmentCmid(args.assignmentId, opts), sub.id, opts);
+                    comments = thread.items.map(compactComment);
+                    commentsPartial = !thread.complete;
                 }
                 catch (err) {
                     log('warning', `submission comments for user ${args.userId} not received:`, err instanceof Error ? err.message : err);
@@ -515,10 +593,12 @@ export const assignmentsTools = {
                 fullname,
                 status: sub?.status ?? 'new',
                 attempt: sub?.attemptnumber ?? 0,
+                gradingState: gradingState(args.assignmentId, args.userId, selected),
+                commentsPartial,
                 previousAttempts: status.previousattempts?.length ?? 0,
                 submittedAt: sub?.status === 'submitted' ? isoTime(sub.timemodified) : null,
                 modifiedAt: isoTime(sub?.timemodified),
-                gradingStatus: last?.gradingstatus ?? null,
+                gradingStatus: selected.current ? (last?.gradingstatus ?? null) : null,
                 locked: last?.locked ?? false,
                 extensionDueAt: isoTime(last?.extensionduedate),
                 onlineText: editorText(sub?.plugins, 'onlinetext'),

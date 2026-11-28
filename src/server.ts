@@ -29,10 +29,10 @@ const SERVER_INSTRUCTIONS = [
   'For material edits show moodle_preview_material_edit before confirming moodle_apply_material_edit.',
   'Typical grading flow: moodle_list_courses → moodle_list_assignments(courseId) →',
   'moodle_list_submissions(assignmentId, status=needs_attention) → moodle_get_submission →',
-  'moodle_download_file for files. assignmentId is the assignment id field, not the cmid from the URL.',
+  'moodle_download_submission_files for the reviewed attempt. Keep its original gradingState when confirming the grade. assignmentId is the assignment id field, not the cmid from the URL.',
   'What needs the teacher across a whole course: moodle_list_pending_submissions(courseId).',
   '',
-  'moodle_save_grade, moodle_add_submission_comment and moodle_revert_submission_to_draft',
+  'moodle_save_grade, moodle_grant_extension, moodle_add_submission_comment and moodle_revert_submission_to_draft',
   'change what the student sees: call them only after the teacher has explicitly confirmed',
   'the action and its text.',
 ].join('\n');

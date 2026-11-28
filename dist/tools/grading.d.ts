@@ -13,6 +13,19 @@ export declare const gradingTools: {
     moodle_save_grade: import("./types.js").ToolDef<z.ZodObject<{
         assignmentId: z.ZodNumber;
         userId: z.ZodNumber;
+        expectedState: z.ZodObject<{
+            attempt: z.ZodNumber;
+            submission: z.ZodString;
+            feedback: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        }, {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        }>;
         grade: z.ZodNumber;
         feedback: z.ZodString;
         feedbackFormat: z.ZodDefault<z.ZodEnum<["plain", "markdown", "html"]>>;
@@ -33,6 +46,11 @@ export declare const gradingTools: {
     }, "strip", z.ZodTypeAny, {
         assignmentId: number;
         userId: number;
+        expectedState: {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        };
         grade: number;
         feedback: string;
         feedbackFormat: "html" | "markdown" | "plain";
@@ -47,6 +65,11 @@ export declare const gradingTools: {
     }, {
         assignmentId: number;
         userId: number;
+        expectedState: {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        };
         grade: number;
         feedback: string;
         feedbackFormat?: "html" | "markdown" | "plain" | undefined;
@@ -95,7 +118,7 @@ export declare const gradingTools: {
             text: string;
         } | null;
     }>;
-    moodle_revert_submission_to_draft: import("./types.js").ToolDef<z.ZodObject<{
+    moodle_get_resubmission_window: import("./types.js").ToolDef<z.ZodObject<{
         assignmentId: z.ZodNumber;
         userId: z.ZodNumber;
     }, "strip", z.ZodTypeAny, {
@@ -105,6 +128,63 @@ export declare const gradingTools: {
         assignmentId: number;
         userId: number;
     }>, z.ZodTypeAny, {
+        window: "closed" | "disabled" | "locked" | "not_open_yet" | "open" | "unknown";
+        dateSource: string;
+        opensAt: string | null;
+        dueAt: string | null;
+        cutoffAt: string | null;
+        extensionDueAt: string | null;
+        effectiveDueAt: string | null;
+        acceptsUntil: string | null;
+        groupSubmission: boolean;
+        assignmentId: number;
+        userId: number;
+    }>;
+    moodle_grant_extension: import("./types.js").ToolDef<z.ZodObject<{
+        assignmentId: z.ZodNumber;
+        userId: z.ZodNumber;
+        extensionDueAt: z.ZodString;
+        expectedExtensionDueAt: z.ZodNullable<z.ZodString>;
+    }, "strip", z.ZodTypeAny, {
+        assignmentId: number;
+        userId: number;
+        extensionDueAt: string;
+        expectedExtensionDueAt: string | null;
+    }, {
+        assignmentId: number;
+        userId: number;
+        extensionDueAt: string;
+        expectedExtensionDueAt: string | null;
+    }>, z.ZodTypeAny, {
+        assignmentId: number;
+        userId: number;
+        extensionDueAt: string | null;
+        changed: boolean;
+    }>;
+    moodle_revert_submission_to_draft: import("./types.js").ToolDef<z.ZodObject<{
+        assignmentId: z.ZodNumber;
+        userId: z.ZodNumber;
+        verifiedWindowInMoodle: z.ZodOptional<z.ZodBoolean>;
+    }, "strip", z.ZodTypeAny, {
+        assignmentId: number;
+        userId: number;
+        verifiedWindowInMoodle?: boolean | undefined;
+    }, {
+        assignmentId: number;
+        userId: number;
+        verifiedWindowInMoodle?: boolean | undefined;
+    }>, z.ZodTypeAny, {
+        window: {
+            window: "closed" | "disabled" | "locked" | "not_open_yet" | "open" | "unknown";
+            dateSource: string;
+            opensAt: string | null;
+            dueAt: string | null;
+            cutoffAt: string | null;
+            extensionDueAt: string | null;
+            effectiveDueAt: string | null;
+            acceptsUntil: string | null;
+            groupSubmission: boolean;
+        };
         reverted: boolean;
         assignmentId: number;
         userId: number;

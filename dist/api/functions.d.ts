@@ -19,6 +19,9 @@ export declare const WS: {
     readonly submissions: 'mod_assign_get_submissions';
     readonly submissionStatus: 'mod_assign_get_submission_status';
     readonly grades: 'mod_assign_get_grades';
+    readonly gradesTable: 'gradereport_user_get_grades_table';
+    readonly gradeItems: 'gradereport_user_get_grade_items';
+    readonly saveExtensions: 'mod_assign_save_user_extensions';
     readonly saveGrade: 'mod_assign_save_grade';
     readonly submitGradingForm: 'mod_assign_submit_grading_form';
     readonly revertToDraft: 'mod_assign_revert_submissions_to_draft';

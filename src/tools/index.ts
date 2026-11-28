@@ -8,11 +8,13 @@ import { courseTools } from './course.js';
 import { comparisonTools } from './comparison.js';
 import { editorTools } from './material-editor.js';
 import { filesTools } from './files.js';
+import { progressTools } from './progress.js';
 import { gradingTools } from './grading.js';
 import { siteTools } from './site.js';
 
 export const allTools = {
   ...siteTools,
+  ...progressTools,
   ...courseTools,
   ...comparisonTools,
   ...editorTools,
@@ -22,6 +24,7 @@ export const allTools = {
 } as const;
 
 export {
+  progressTools,
   comparisonTools,
   courseTools,
   editorTools,

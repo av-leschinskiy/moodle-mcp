@@ -61,10 +61,21 @@ interface Submission {
     gradingstatus?: string;
     plugins?: SubmissionPlugin[];
 }
+interface GradeRecord {
+    userid: number;
+    attemptnumber: number;
+    timemodified: number;
+    grader: number;
+    grade: string;
+}
 export interface SubmissionStatusResponse {
+    warnings?: {
+        message: string;
+    }[];
     lastattempt?: {
         submission?: Submission;
         teamsubmission?: Submission;
+        submissionsenabled?: boolean;
         locked?: boolean;
         graded?: boolean;
         gradingstatus?: string;
@@ -83,6 +94,9 @@ export interface SubmissionStatusResponse {
     };
     previousattempts?: {
         attemptnumber: number;
+        submission?: Submission;
+        grade?: GradeRecord;
+        feedbackplugins?: SubmissionPlugin[];
     }[];
 }
 export interface MoodleComment {
@@ -92,7 +106,49 @@ export interface MoodleComment {
     userid: number;
     fullname: string;
 }
+export declare function compactFiles(plugins: SubmissionPlugin[] | undefined, excludeAreas?: string[]): {
+    name: string;
+    path: string | undefined;
+    size: number | null;
+    mimeType: string | null;
+    modifiedAt: string | null;
+    url: string;
+}[];
 export declare function fetchSubmissionStatus(assignmentId: number, userId: number, options?: CallOptions): Promise<SubmissionStatusResponse>;
+export declare function selectAttempt(status: SubmissionStatusResponse, attemptNumber?: number): {
+    sub: Submission | undefined;
+    feedback: {
+        grade?: {
+            grade: string;
+            timemodified: number;
+            grader: number;
+            attemptnumber: number;
+        } | null;
+        gradefordisplay?: string;
+        gradeddate?: number;
+        plugins?: SubmissionPlugin[];
+    } | undefined;
+    latestAttempt: number;
+    current: boolean;
+};
+export declare const gradingStateSchema: z.ZodObject<{
+    attempt: z.ZodNumber;
+    submission: z.ZodString;
+    feedback: z.ZodString;
+}, "strip", z.ZodTypeAny, {
+    attempt: number;
+    submission: string;
+    feedback: string;
+}, {
+    attempt: number;
+    submission: string;
+    feedback: string;
+}>;
+export declare function gradingState(assignmentId: number, userId: number, selected: ReturnType<typeof selectAttempt>): {
+    attempt: number;
+    submission: string;
+    feedback: string;
+};
 /**
  * Где живут комментарии к сдаче: контекст модуля курса (cmid) и сама сдача
  * (id записи сдачи, у групповой — сдачи группы).
@@ -198,6 +254,7 @@ export declare const assignmentsTools: {
         reviewSummary: {
             needsAttention: number;
             waitingForStudent: number;
+            commentsPartial: number;
             commentsUnavailable: number;
             byReview: Partial<Record<ReviewState, number>>;
         };
@@ -225,6 +282,7 @@ export declare const assignmentsTools: {
             studentCommentAt: string | null;
             extension: boolean;
             suspended?: boolean;
+            commentsPartial?: boolean;
             commentsUnavailable?: boolean;
         }[];
     }>;
@@ -243,6 +301,7 @@ export declare const assignmentsTools: {
         reviewSummary: {
             needsAttention: number;
             waitingForStudent: number;
+            commentsPartial: number;
             commentsUnavailable: number;
             byReview: Partial<Record<ReviewState, number>>;
         };
@@ -262,24 +321,34 @@ export declare const assignmentsTools: {
             teacherCommentAt: string | null;
             studentCommentAt: string | null;
             suspended?: boolean;
+            commentsPartial?: boolean;
             commentsUnavailable?: boolean;
         }[];
     }>;
     moodle_get_submission: import("./types.js").ToolDef<z.ZodObject<{
         assignmentId: z.ZodNumber;
         userId: z.ZodNumber;
+        attemptNumber: z.ZodOptional<z.ZodNumber>;
     }, "strip", z.ZodTypeAny, {
         assignmentId: number;
         userId: number;
+        attemptNumber?: number | undefined;
     }, {
         assignmentId: number;
         userId: number;
+        attemptNumber?: number | undefined;
     }>, z.ZodTypeAny, {
         assignmentId: number;
         userId: number;
         fullname: string;
         status: string;
         attempt: number;
+        gradingState: {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        };
+        commentsPartial: boolean;
         previousAttempts: number;
         submittedAt: string | null;
         modifiedAt: string | null;

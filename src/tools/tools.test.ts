@@ -11,7 +11,12 @@ import * as moodleClient from '../api/moodle-client.js';
 import { resetConfig } from '../config.js';
 import { FAKE_SITE, FAKE_TOKEN, fakeClient, stubMoodle, UPLOAD } from '../testing/fake-moodle.js';
 import { composeFeedback, MAX_FEEDBACK_IMAGE_BYTES } from '../utils/feedback-images.js';
-import { assignmentsTools } from './assignments.js';
+import {
+  assignmentsTools,
+  selectAttempt,
+  gradingState,
+  fetchSubmissionStatus,
+} from './assignments.js';
 import { filesTools, safeFileName } from './files.js';
 import { gradingTools, validateGrade } from './grading.js';
 import { siteTools } from './site.js';
@@ -643,7 +648,7 @@ describe('moodle_get_submission', () => {
       area: 'submission_comments',
       itemid: '1',
       page: '0',
-      sortdirection: 'ASC',
+      sortdirection: 'DESC',
     });
     expect(result.comments).toEqual([
       expect.objectContaining({ id: 1, author: 'Студент А', text: 'Вопрос' }),
@@ -793,6 +798,11 @@ describe('moodle_download_file', () => {
   });
 });
 
+const sampleState = { attempt: 0, submission: '1'.repeat(64), feedback: '2'.repeat(64) };
+async function reviewedState() {
+  return gradingState(5, 101, selectAttempt(await fetchSubmissionStatus(5, 101)));
+}
+
 describe('moodle_save_grade', () => {
   function stubGrading(extra: Record<string, (p: Record<string, string>) => unknown> = {}) {
     return stubMoodle({
@@ -820,6 +830,7 @@ describe('moodle_save_grade', () => {
     const result = await gradingTools.moodle_save_grade.execute({
       assignmentId: 5,
       userId: 101,
+      expectedState: await reviewedState(),
       grade: 80,
       feedback: 'Хорошо <ок>\n\nЕщё абзац',
       feedbackFormat: 'plain',
@@ -833,7 +844,7 @@ describe('moodle_save_grade', () => {
       assignmentid: '5',
       userid: '101',
       grade: '80',
-      attemptnumber: '-1',
+      attemptnumber: '0',
       addattempt: '0',
       workflowstate: '',
       applytoall: '1',
@@ -845,7 +856,7 @@ describe('moodle_save_grade', () => {
 
   it('без отзыва или с пустым отзывом схема не пропускает вызов', () => {
     const schema = gradingTools.moodle_save_grade.inputSchema;
-    const base = { assignmentId: 5, userId: 101, grade: 50 };
+    const base = { assignmentId: 5, userId: 101, grade: 50, expectedState: sampleState };
     expect(schema.safeParse(base).success).toBe(false);
     expect(schema.safeParse({ ...base, feedback: '  ' }).success).toBe(false);
     expect(schema.safeParse({ ...base, feedback: 'Хорошо' }).success).toBe(true);
@@ -858,6 +869,7 @@ describe('moodle_save_grade', () => {
       gradingTools.moodle_save_grade.execute({
         assignmentId: 5,
         userId: 101,
+        expectedState: sampleState,
         grade: 1000,
         feedback: 'x',
         feedbackFormat: 'plain',
@@ -893,6 +905,7 @@ describe('moodle_save_grade с картинками', () => {
   });
 
   const base = {
+    expectedState: sampleState,
     assignmentId: 5,
     userId: 101,
     grade: 80,
@@ -960,6 +973,7 @@ describe('moodle_save_grade с картинками', () => {
 
     const result = await gradingTools.moodle_save_grade.execute({
       ...base,
+      expectedState: await reviewedState(),
       feedback: '<p>Смотри</p><img src="@@PLUGINFILE@@/shot-1.png">',
       feedbackFormat: 'html',
       images: [
@@ -993,7 +1007,7 @@ describe('moodle_save_grade с картинками', () => {
     );
     expect(Object.fromEntries(form)).toMatchObject({
       grade: '80',
-      attemptnumber: '-1',
+      attemptnumber: '0',
       addattempt: '0',
       applytoall: '1',
       sendstudentnotifications: '1',
@@ -1085,6 +1099,7 @@ describe('moodle_save_grade с картинками', () => {
     await expect(
       gradingTools.moodle_save_grade.execute({
         ...base,
+        expectedState: await reviewedState(),
         feedback: 'x',
         feedbackFormat: 'plain',
         images: [{ path: join(dir, 'shot-1.png') }],
@@ -1216,6 +1231,11 @@ describe('moodle_revert_submission_to_draft', () => {
     let status = 'submitted';
     const calls = stubMoodle({
       mod_assign_get_submission_status: () => submissionStatus(status)(),
+      mod_assign_get_participant: () => ({
+        allowsubmissionsfromdate: 0,
+        cutoffdate: 0,
+        duedate: 0,
+      }),
       mod_assign_revert_submissions_to_draft: () => {
         status = 'draft';
         return [];
@@ -1246,6 +1266,11 @@ describe('moodle_revert_submission_to_draft', () => {
   it('предупреждение Moodle — ошибка', async () => {
     stubMoodle({
       mod_assign_get_submission_status: submissionStatus('submitted'),
+      mod_assign_get_participant: () => ({
+        allowsubmissionsfromdate: 0,
+        cutoffdate: 0,
+        duedate: 0,
+      }),
       mod_assign_revert_submissions_to_draft: () => [
         { item: 'assignment', itemid: 5, warningcode: 'couldnotrevert', message: 'User id: 101' },
       ],

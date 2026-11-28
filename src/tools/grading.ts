@@ -20,10 +20,14 @@ import { assignmentIdSchema, userIdSchema } from '../utils/schemas.js';
 import {
   compactComment,
   fetchSubmissionStatus,
+  gradingState,
+  gradingStateSchema,
+  selectAttempt,
   submissionCommentArea,
   type MoodleComment,
   type SubmissionStatusResponse,
 } from './assignments.js';
+import { resubmissionWindow } from './resubmission.js';
 import { fetchSiteInfo } from './site.js';
 import { defineTool, reqOpts } from './types.js';
 
@@ -59,7 +63,7 @@ export function validateGrade(gradeSetting: number, grade: number): void {
 
 /** Сдача участника или его группы; нет сдачи — отказ с понятным текстом. */
 function requireSubmission(status: SubmissionStatusResponse, userId: number) {
-  const sub = status.lastattempt?.submission ?? status.lastattempt?.teamsubmission;
+  const sub = selectAttempt(status).sub;
   if (!sub || sub.status === 'new') {
     throw new Error(`Participant ${userId} has no submission for this assignment.`);
   }
@@ -115,6 +119,26 @@ interface MoodleWarning {
   message?: string;
 }
 
+// Moodle REST не предоставляет условную запись. Одновременные изменения
+// этой сдачи из одного процесса проверяются последовательно через повторный вызов.
+const activeWrites = new Set<string>();
+async function participantWrite<T>(
+  args: { assignmentId: number; userId: number },
+  work: () => Promise<T>,
+) {
+  const key = JSON.stringify([getMoodleClient().siteUrl, args.assignmentId, args.userId]);
+  if (activeWrites.has(key))
+    throw new Error(
+      'A write for this participant and assignment is already in progress. Wait for its result and read the current state.',
+    );
+  activeWrites.add(key);
+  try {
+    return await work();
+  } finally {
+    activeWrites.delete(key);
+  }
+}
+
 export const gradingTools = {
   moodle_save_grade: defineTool({
     description:
@@ -132,6 +156,7 @@ export const gradingTools = {
     inputSchema: z.object({
       assignmentId: assignmentIdSchema,
       userId: userIdSchema,
+      expectedState: gradingStateSchema,
       grade: z
         .number()
         .min(0)
@@ -189,107 +214,126 @@ export const gradingTools = {
         .describe('For group assignments, apply the grade to the whole group'),
     }),
     async execute(args, signal) {
-      const opts = reqOpts(signal);
-      const client = getMoodleClient();
+      return participantWrite(args, async () => {
+        const opts = reqOpts(signal);
+        const client = getMoodleClient();
 
-      // Картинки и ссылки на них проверяются локально, до любого запроса.
-      const images = await loadFeedbackImages(args.images ?? []);
-      const comment = composeFeedback(args.feedback, args.feedbackFormat, images);
+        // Картинки и ссылки на них проверяются локально, до любого запроса.
+        const images = await loadFeedbackImages(args.images ?? []);
+        const comment = composeFeedback(args.feedback, args.feedbackFormat, images);
 
-      // Настройка оценки задания: максимум или шкала.
-      const { cm } = await client.call<ModuleByInstance>(
-        WS.moduleByInstance,
-        { module: 'assign', instance: args.assignmentId },
-        opts,
-      );
-      let gradeSetting = cm.grade;
-      if (gradeSetting === undefined) {
-        const resp = await client.call<AssignmentsResponse>(
-          WS.assignments,
-          { courseids: [cm.course] },
+        // Настройка оценки задания: максимум или шкала.
+        const { cm } = await client.call<ModuleByInstance>(
+          WS.moduleByInstance,
+          { module: 'assign', instance: args.assignmentId },
           opts,
         );
-        gradeSetting = resp.courses
-          .flatMap((c) => c.assignments)
-          .find((a) => a.id === args.assignmentId)?.grade;
-      }
-      if (gradeSetting === undefined) {
-        throw new Error(`Cannot read the grade setting of assignment ${args.assignmentId}.`);
-      }
-      validateGrade(gradeSetting, args.grade);
-
-      // Плагин отзывов при сохранении перезаписывает комментарий тем, что
-      // пришло в plugindata, поэтому отзыв обязателен: пересылка прежнего
-      // текста гоняла бы его через HTML из Moodle и ломала встроенные картинки.
-      if (images.length === 0) {
-        await client.call<null>(
-          WS.saveGrade,
-          {
-            assignmentid: args.assignmentId,
-            userid: args.userId,
-            grade: args.grade,
-            attemptnumber: args.attemptNumber,
-            addattempt: args.addAttempt,
-            workflowstate: args.workflowState ?? '',
-            applytoall: args.applyToAll,
-            plugindata: { [COMMENTS_EDITOR]: comment },
-          },
-          { ...opts, mutation: true },
-        );
-      } else {
-        // mod_assign_save_grade принимает у редактора отзыва только text и
-        // format: itemid черновика он отвергает, и файлы к отзыву не попадут.
-        // Форма оценки (то же, что сохраняет панель оценивания) берёт
-        // редактор целиком и переносит файлы черновика в область отзыва.
-        // Ошибка загрузки обрывает вызов до записи оценки.
-        const itemid = await uploadImages(images, opts);
-        const form = new URLSearchParams(
-          encodeParams({
-            grade: args.grade,
-            attemptnumber: args.attemptNumber,
-            addattempt: args.addAttempt,
-            workflowstate: args.workflowState,
-            applytoall: args.applyToAll,
-            // Как у mod_assign_save_grade: без поля Moodle уведомляет студента.
-            sendstudentnotifications: true,
-            [COMMENTS_EDITOR]: { ...comment, itemid },
-          }),
-        ).toString();
-        const warnings = await client.call<MoodleWarning[]>(
-          WS.submitGradingForm,
-          {
-            assignmentid: args.assignmentId,
-            userid: args.userId,
-            jsonformdata: JSON.stringify(form),
-          },
-          { ...opts, mutation: true },
-        );
-        if (warnings.length > 0) {
-          const detail = warnings.map((w) => w.message ?? w.warningcode).join('; ');
-          throw new Error(`Moodle did not save the grade: ${detail}`);
+        let gradeSetting = cm.grade;
+        if (gradeSetting === undefined) {
+          const resp = await client.call<AssignmentsResponse>(
+            WS.assignments,
+            { courseids: [cm.course] },
+            opts,
+          );
+          gradeSetting = resp.courses
+            .flatMap((c) => c.assignments)
+            .find((a) => a.id === args.assignmentId)?.grade;
         }
-      }
+        if (gradeSetting === undefined) {
+          throw new Error(`Cannot read the grade setting of assignment ${args.assignmentId}.`);
+        }
+        validateGrade(gradeSetting, args.grade);
 
-      // Читаем обратно: подтверждение — то, что Moodle теперь показывает, а
-      // не то, что мы отправили.
-      const after = await fetchSubmissionStatus(args.assignmentId, args.userId, opts);
-      const field = after.feedback?.plugins?.find((p) => p.type === 'comments')?.editorfields?.[0];
-      return {
-        saved: true,
-        assignmentId: args.assignmentId,
-        userId: args.userId,
-        grade: parseGrade(after.feedback?.grade?.grade),
-        gradeDisplay: after.feedback?.gradefordisplay
-          ? htmlToText(after.feedback.gradefordisplay)
-          : null,
-        gradedAt: isoTime(after.feedback?.gradeddate ?? after.feedback?.grade?.timemodified),
-        feedback: field ? htmlToText(field.text) || null : null,
-        // Картинка на месте, если в сохранённом тексте есть ссылка на её файл.
-        images: images.map((i) => ({
-          name: i.name,
-          inFeedback: field?.text.includes(`/${i.name}`) ?? false,
-        })),
-      };
+        // Плагин отзывов при сохранении перезаписывает комментарий тем, что
+        // пришло в plugindata, поэтому отзыв обязателен: пересылка прежнего
+        // текста гоняла бы его через HTML из Moodle и ломала встроенные картинки.
+        // Проверяем после загрузки черновиков и непосредственно перед записью.
+        const itemid = images.length ? await uploadImages(images, opts) : 0;
+        const selected = selectAttempt(
+          await fetchSubmissionStatus(args.assignmentId, args.userId, opts),
+          args.attemptNumber,
+        );
+        const state = gradingState(args.assignmentId, args.userId, selected);
+        const changed = (['attempt', 'submission', 'feedback'] as const).filter(
+          (k) => state[k] !== args.expectedState[k],
+        );
+        if (changed.length)
+          throw new Error(
+            'Reviewed state changed (' +
+              changed.join(', ') +
+              '). Read the submission again and confirm the revised feedback before saving.',
+          );
+        if (images.length === 0) {
+          await client.call<null>(
+            WS.saveGrade,
+            {
+              assignmentid: args.assignmentId,
+              userid: args.userId,
+              grade: args.grade,
+              attemptnumber: state.attempt,
+              addattempt: args.addAttempt,
+              workflowstate: args.workflowState ?? '',
+              applytoall: args.applyToAll,
+              plugindata: { [COMMENTS_EDITOR]: comment },
+            },
+            { ...opts, mutation: true },
+          );
+        } else {
+          // mod_assign_save_grade принимает у редактора отзыва только text и
+          // format: itemid черновика он отвергает, и файлы к отзыву не попадут.
+          // Форма оценки (то же, что сохраняет панель оценивания) берёт
+          // редактор целиком и переносит файлы черновика в область отзыва.
+          // Ошибка загрузки обрывает вызов до записи оценки.
+
+          const form = new URLSearchParams(
+            encodeParams({
+              grade: args.grade,
+              attemptnumber: state.attempt,
+              addattempt: args.addAttempt,
+              workflowstate: args.workflowState,
+              applytoall: args.applyToAll,
+              // Как у mod_assign_save_grade: без поля Moodle уведомляет студента.
+              sendstudentnotifications: true,
+              [COMMENTS_EDITOR]: { ...comment, itemid },
+            }),
+          ).toString();
+          const warnings = await client.call<MoodleWarning[]>(
+            WS.submitGradingForm,
+            {
+              assignmentid: args.assignmentId,
+              userid: args.userId,
+              jsonformdata: JSON.stringify(form),
+            },
+            { ...opts, mutation: true },
+          );
+          if (warnings.length > 0) {
+            const detail = warnings.map((w) => w.message ?? w.warningcode).join('; ');
+            throw new Error(`Moodle did not save the grade: ${detail}`);
+          }
+        }
+
+        // Читаем обратно: подтверждение — то, что Moodle теперь показывает, а
+        // не то, что мы отправили.
+        const after = await fetchSubmissionStatus(args.assignmentId, args.userId, opts);
+        const savedFeedback = selectAttempt(after, state.attempt).feedback;
+        const field = savedFeedback?.plugins?.find((p) => p.type === 'comments')?.editorfields?.[0];
+        return {
+          saved: true,
+          assignmentId: args.assignmentId,
+          userId: args.userId,
+          grade: parseGrade(savedFeedback?.grade?.grade),
+          gradeDisplay: savedFeedback?.gradefordisplay
+            ? htmlToText(savedFeedback.gradefordisplay)
+            : null,
+          gradedAt: isoTime(savedFeedback?.gradeddate ?? savedFeedback?.grade?.timemodified),
+          feedback: field ? htmlToText(field.text) || null : null,
+          // Картинка на месте, если в сохранённом тексте есть ссылка на её файл.
+          images: images.map((i) => ({
+            name: i.name,
+            inFeedback: field?.text.includes(`/${i.name}`) ?? false,
+          })),
+        };
+      });
     },
   }),
 
@@ -326,6 +370,88 @@ export const gradingTools = {
     },
   }),
 
+  moodle_get_resubmission_window: defineTool({
+    description:
+      'Check one participant before returning work. Shows opening, due date, hard cut-off and personal extension. An open date window does not guarantee enrolment or activity access. If the participant is filtered out in Moodle, only assignment defaults can be shown.',
+    annotations: { readOnlyHint: true, idempotentHint: true },
+    inputSchema: z.object({ assignmentId: assignmentIdSchema, userId: userIdSchema }),
+    async execute({ assignmentId, userId }, signal) {
+      const opts = reqOpts(signal);
+      return {
+        assignmentId,
+        userId,
+        ...(await resubmissionWindow(
+          assignmentId,
+          userId,
+          await fetchSubmissionStatus(assignmentId, userId, opts),
+          opts,
+        )),
+      };
+    },
+  }),
+  moodle_grant_extension: defineTool({
+    description:
+      'THE STUDENT WILL SEE the new personal due date. Only call after teacher confirmation of the participant, assignment and exact date. Use expectedExtensionDueAt from the window check (null if none). Verify before returning a group submission: this extension covers one person.',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+    inputSchema: z.object({
+      assignmentId: assignmentIdSchema,
+      userId: userIdSchema,
+      extensionDueAt: z.string().datetime({ offset: true }),
+      expectedExtensionDueAt: z.string().datetime({ offset: true }).nullable(),
+    }),
+    async execute(args, signal) {
+      return participantWrite(args, async () => {
+        const opts = reqOpts(signal);
+        const seconds = Math.floor(Date.parse(args.extensionDueAt) / 1000);
+        if (seconds <= Math.floor(Date.now() / 1000))
+          throw new Error('Select a future extension date.');
+        const read = async () => {
+          const last = (await fetchSubmissionStatus(args.assignmentId, args.userId, opts))
+            .lastattempt;
+          if (!last || last.extensionduedate === undefined)
+            throw new Error('Cannot verify the current extension for this participant.');
+          return last.extensionduedate ?? 0;
+        };
+        const previous = await read();
+        if (previous === seconds)
+          return {
+            assignmentId: args.assignmentId,
+            userId: args.userId,
+            extensionDueAt: isoTime(seconds),
+            changed: false,
+          };
+        if (
+          previous !==
+          (args.expectedExtensionDueAt
+            ? Math.floor(Date.parse(args.expectedExtensionDueAt) / 1000)
+            : 0)
+        )
+          throw new Error('The extension changed. Review the new deadline before confirming.');
+        if (previous > seconds)
+          throw new Error('The proposed date would shorten the current extension.');
+        const warnings = await getMoodleClient().call<MoodleWarning[]>(
+          WS.saveExtensions,
+          { assignmentid: args.assignmentId, userids: [args.userId], dates: [seconds] },
+          { ...opts, mutation: true },
+        );
+        if (warnings.length)
+          throw new Error(
+            'Extension refused by Moodle: ' +
+              warnings.map((w) => w.message ?? w.warningcode).join(' '),
+          );
+        if ((await read()) !== seconds)
+          throw new Error(
+            'Moodle did not confirm the new personal deadline. Recheck before retrying.',
+          );
+        return {
+          assignmentId: args.assignmentId,
+          userId: args.userId,
+          extensionDueAt: isoTime(seconds),
+          changed: true,
+        };
+      });
+    },
+  }),
   moodle_revert_submission_to_draft: defineTool({
     description:
       "Returns a participant's submitted work for rework: the submission goes back to draft, " +
@@ -335,41 +461,64 @@ export const gradingTools = {
       'assignment allows one attempt; explain the reason to the student with feedback or ' +
       'moodle_add_submission_comment. Call only after the teacher has explicitly confirmed.',
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
-    inputSchema: z.object({ assignmentId: assignmentIdSchema, userId: userIdSchema }),
+    inputSchema: z.object({
+      assignmentId: assignmentIdSchema,
+      userId: userIdSchema,
+      verifiedWindowInMoodle: z
+        .boolean()
+        .optional()
+        .describe(
+          'Set only if the teacher verified the participant dates in Moodle after a filtered/unknown API result.',
+        ),
+    }),
     async execute(args, signal) {
-      const opts = reqOpts(signal);
-      const sub = requireSubmission(
-        await fetchSubmissionStatus(args.assignmentId, args.userId, opts),
-        args.userId,
-      );
-      // Moodle переводит в черновик любую сдачу, даже уже черновик, и при этом
-      // пишет в журнал оценок; отказываем до записи.
-      if (sub.status !== 'submitted') {
-        throw new Error(
-          `Submission of participant ${args.userId} is "${sub.status}", not submitted: nothing to revert.`,
+      return participantWrite(args, async () => {
+        const opts = reqOpts(signal);
+        const status = await fetchSubmissionStatus(args.assignmentId, args.userId, opts);
+        const sub = requireSubmission(status, args.userId);
+        // Moodle переводит в черновик любую сдачу, даже уже черновик, и при этом
+        // пишет в журнал оценок; отказываем до записи.
+        if (sub.status !== 'submitted') {
+          throw new Error(
+            `Submission of participant ${args.userId} is "${sub.status}", not submitted: nothing to revert.`,
+          );
+        }
+
+        const window = await resubmissionWindow(args.assignmentId, args.userId, status, opts);
+        if (
+          window.window !== 'open' &&
+          !(window.window === 'unknown' && args.verifiedWindowInMoodle)
+        )
+          throw new Error(
+            'Cannot confirm resubmission window: ' +
+              window.window +
+              '. ' +
+              (window.window === 'closed'
+                ? 'Confirm a personal extension first.'
+                : 'Check participant availability in Moodle.'),
+          );
+        // Неудача приходит не исключением, а списком предупреждений.
+        const warnings = await getMoodleClient().call<MoodleWarning[]>(
+          WS.revertToDraft,
+          { assignmentid: args.assignmentId, userids: [args.userId] },
+          { ...opts, mutation: true },
         );
-      }
+        if (warnings.length > 0) {
+          const detail = warnings.map((w) => w.message ?? w.warningcode).join('; ');
+          throw new Error(`Moodle did not revert the submission: ${detail}`);
+        }
 
-      // Неудача приходит не исключением, а списком предупреждений.
-      const warnings = await getMoodleClient().call<MoodleWarning[]>(
-        WS.revertToDraft,
-        { assignmentid: args.assignmentId, userids: [args.userId] },
-        { ...opts, mutation: true },
-      );
-      if (warnings.length > 0) {
-        const detail = warnings.map((w) => w.message ?? w.warningcode).join('; ');
-        throw new Error(`Moodle did not revert the submission: ${detail}`);
-      }
-
-      const after = await fetchSubmissionStatus(args.assignmentId, args.userId, opts);
-      const afterSub = after.lastattempt?.submission ?? after.lastattempt?.teamsubmission;
-      return {
-        reverted: true,
-        assignmentId: args.assignmentId,
-        userId: args.userId,
-        status: afterSub?.status ?? null,
-        modifiedAt: isoTime(afterSub?.timemodified),
-      };
+        const after = await fetchSubmissionStatus(args.assignmentId, args.userId, opts);
+        const afterSub = after.lastattempt?.submission ?? after.lastattempt?.teamsubmission;
+        return {
+          window,
+          reverted: afterSub?.status === 'draft',
+          assignmentId: args.assignmentId,
+          userId: args.userId,
+          status: afterSub?.status ?? null,
+          modifiedAt: isoTime(afterSub?.timemodified),
+        };
+      });
     },
   }),
 };
