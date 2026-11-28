@@ -6,6 +6,8 @@ import * as api from '../api/moodle-client.js';
 import { resetConfig } from '../config.js';
 import { fakeClient, FAKE_SITE, stubMoodle } from '../testing/fake-moodle.js';
 import { assignmentsTools } from './assignments.js';
+import { siteTools } from './site.js';
+import { attemptTools } from './attempts.js';
 import { gradingTools } from './grading.js';
 import { filesTools } from './files.js';
 import { progressTools } from './progress.js';
@@ -279,4 +281,203 @@ it('reports assignment defaults as unverified when the participant is filtered',
   await expect(gradingTools.moodle_revert_submission_to_draft.execute(ids)).rejects.toThrow(
     'unknown',
   );
+});
+
+it('keeps course search paginated and preserves ambiguous names without profile fields', async () => {
+  const calls = site({
+    core_enrol_search_users: () => [
+      { id: 31, fullname: 'A X', email: 'omit' },
+      { id: 32, fullname: 'A X' },
+    ],
+  });
+  const r = await siteTools.moodle_search_participants.execute({
+    courseId: 4,
+    query: 'X',
+    page: 1,
+    pageSize: 2,
+  });
+  expect(calls[0]?.params).toEqual({
+    courseid: '4',
+    search: 'X',
+    searchanywhere: '1',
+    page: '1',
+    perpage: '2',
+  });
+  expect(r).toMatchObject({
+    possibleNextPage: 2,
+    items: [
+      { userId: 31, fullname: 'A X' },
+      { userId: 32, fullname: 'A X' },
+    ],
+  });
+  expect(r.items[0]).not.toHaveProperty('email');
+});
+
+it('compares stored attempts and distinguishes metadata from same-size byte changes', async () => {
+  const submission = (attemptnumber: number, text: string) => ({
+    ...sub,
+    attemptnumber,
+    plugins: [
+      { type: 'onlinetext', editorfields: [{ text, format: 1, name: 'onlinetext' }] },
+      {
+        type: 'file',
+        fileareas: [
+          {
+            area: 'file',
+            files: [
+              { ...file, fileurl: fileUrl + '?revision=' + attemptnumber },
+              { ...file, filename: attemptnumber + '.txt' },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  site({
+    mod_assign_get_submission_status: () => ({
+      lastattempt: { submission: submission(3, '<p>same</p><p>new</p>') },
+      previousattempts: [
+        { attemptnumber: 0, submission: submission(0, 'old') },
+        {
+          attemptnumber: 2,
+          submission: submission(2, '<p>same</p><p>old</p>'),
+          grade: { grade: '80' },
+          feedbackplugins: [
+            { type: 'comments', editorfields: [{ name: 'comments', text: 'revise' }] },
+          ],
+        },
+      ],
+    }),
+  });
+  const open = vi.spyOn(api.getMoodleClient(), 'openFile').mockImplementation(async (raw) => ({
+    url: new URL(raw),
+    response: new Response(raw.endsWith('2') ? 'foo' : 'bar'),
+  }));
+  const compare = attemptTools.moodle_compare_submission_attempts.execute;
+  const r = await compare(ids);
+  expect(r).toMatchObject({
+    fromAttempt: 2,
+    toAttempt: 3,
+    onlineTextChange: { removed: ['old'], added: ['new'] },
+    previousFeedback: { grade: 80, text: 'revise' },
+    files: {
+      added: [{ name: '3.txt' }],
+      removed: [{ name: '2.txt' }],
+      matched: [{ metadataChanged: false, content: 'unverified' }],
+    },
+  });
+  expect(open).not.toHaveBeenCalled();
+  expect(await compare({ ...ids, verifyFiles: true })).toMatchObject({
+    files: { matched: [{ content: 'changed' }] },
+  });
+  expect(await compare({ ...ids, toAttempt: 0 })).toMatchObject({ comparisonAvailable: false });
+  await expect(compare({ ...ids, fromAttempt: 1 })).rejects.toThrow('unavailable');
+});
+
+function returnScenario(
+  mode: 'normal' | 'failRevert' | 'unknownComment' | 'staleAfter' | 'closed' | 'group',
+) {
+  let submission = { ...sub },
+    fail = true;
+  const comments: { id: number; userid: number; timecreated: number; content: string }[] = [];
+  const calls = site({
+    mod_assign_get_participant: () => ({
+      fullname: 'S',
+      cutoffdate: mode === 'closed' ? 1 : 0,
+      duedate: 0,
+      allowsubmissionsfromdate: 0,
+    }),
+    core_webservice_get_site_info: () => ({ userid: 7 }),
+    mod_assign_get_submission_status: () => ({
+      lastattempt: mode === 'group' ? { teamsubmission: submission } : { submission },
+    }),
+    core_comment_get_comments: () => ({ comments, count: comments.length }),
+    core_comment_add_comments: (p) => {
+      comments.push({ id: 9, userid: 7, timecreated: 100, content: p['comments[0][content]']! });
+      if (mode === 'staleAfter') submission = { ...submission, timemodified: 11 };
+      if (mode === 'unknownComment') throw new Error('connection closed');
+      return comments;
+    },
+    mod_assign_revert_submissions_to_draft: () => {
+      if (mode === 'failRevert' && fail) {
+        fail = false;
+        return [{ message: 'busy' }];
+      }
+      submission = { ...submission, status: 'draft' };
+      return [];
+    },
+  });
+  return { calls, comments };
+}
+it.each(['normal', 'failRevert', 'unknownComment'] as const)(
+  'returns with one confirmed comment even after %s',
+  async (mode) => {
+    const { calls, comments } = returnScenario(mode);
+    const { gradingState: expectedState } =
+      await assignmentsTools.moodle_get_submission.execute(ids);
+    const args = { ...ids, expectedState, reason: 'Attach <file>' };
+    const run = gradingTools.moodle_return_submission_with_reason.execute;
+    const initial = await run(args);
+    if (mode === 'normal') expect(initial.outcome).toBe('returned');
+    else {
+      expect(initial.outcome).toBe(
+        mode === 'failRevert' ? 'comment_visible' : 'comment_unconfirmed',
+      );
+      expect(await run({ ...args, resumeOnly: true })).toMatchObject({
+        outcome: 'returned',
+        commentId: 9,
+        status: 'draft',
+      });
+    }
+    expect(comments).toHaveLength(1);
+    expect(calls.filter((c) => c.wsfunction === 'core_comment_add_comments')).toHaveLength(1);
+    await expect(run(args)).rejects.toThrow('draft');
+  },
+);
+it.each(['closed', 'group', 'staleAfter'] as const)(
+  'halts the compound return for %s',
+  async (mode) => {
+    const { calls, comments } = returnScenario(mode);
+    const { gradingState: expectedState } =
+      await assignmentsTools.moodle_get_submission.execute(ids);
+    const run = gradingTools.moodle_return_submission_with_reason.execute({
+      ...ids,
+      reason: 'Attach file',
+      expectedState,
+    });
+    if (mode === 'staleAfter') {
+      expect(await run).toMatchObject({
+        outcome: 'comment_visible',
+        commentId: 9,
+        revertAttempted: false,
+      });
+    } else {
+      await expect(run).rejects.toThrow(mode === 'closed' ? 'closed' : 'group');
+      expect(comments).toHaveLength(0);
+    }
+    expect(calls.some((c) => c.wsfunction === 'mod_assign_revert_submissions_to_draft')).toBe(
+      false,
+    );
+  },
+);
+
+it('serializes the return of one shared submission across two participants', async () => {
+  const { calls } = returnScenario('group');
+  const other = { ...ids, userId: 102 };
+  const run = async (target: typeof ids) => {
+    const { gradingState: expectedState } =
+      await assignmentsTools.moodle_get_submission.execute(target);
+    return gradingTools.moodle_return_submission_with_reason.execute({
+      ...target,
+      expectedState,
+      reason: 'Attach file',
+      confirmGroup: true,
+    });
+  };
+  const results = await Promise.allSettled([run(ids), run(other)]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  expect(calls.filter((c) => c.wsfunction === 'core_comment_add_comments')).toHaveLength(1);
+  expect(
+    calls.filter((c) => c.wsfunction === 'mod_assign_revert_submissions_to_draft'),
+  ).toHaveLength(1);
 });

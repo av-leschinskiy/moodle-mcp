@@ -7,6 +7,7 @@
  */
 export declare const WS: {
     readonly siteInfo: 'core_webservice_get_site_info';
+    readonly searchParticipants: 'core_enrol_search_users';
     readonly userCourses: 'core_enrol_get_users_courses';
     readonly moduleByInstance: 'core_course_get_course_module_by_instance';
     readonly courseModule: 'core_course_get_course_module';

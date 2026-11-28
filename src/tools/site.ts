@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { WS } from '../api/functions.js';
 import { getMoodleClient } from '../api/moodle-client.js';
 import type { CallOptions } from '../api/moodle-client.js';
+import { courseIdSchema } from '../utils/schemas.js';
 import { isoTime } from '../utils/format.js';
 import { PACKAGE_NAME, VERSION } from '../version.js';
 import { defineTool, reqOpts } from './types.js';
@@ -72,6 +73,31 @@ export const siteTools = {
           info.usermaxuploadfilesize === undefined || info.usermaxuploadfilesize < 0
             ? null
             : info.usermaxuploadfilesize,
+      };
+    },
+  }),
+
+  moodle_search_participants: defineTool({
+    description:
+      'Find enrolled participants by partial name in one course. Returns userId and fullname. Present ambiguous matches to the teacher before selecting a user.',
+    annotations: { readOnlyHint: true, idempotentHint: true },
+    inputSchema: z.object({
+      courseId: courseIdSchema,
+      query: z.string().trim().min(1),
+      page: z.number().int().nonnegative().default(0),
+      pageSize: z.number().int().min(1).max(100).default(20),
+    }),
+    async execute({ courseId, query, page, pageSize }, signal) {
+      const users = await getMoodleClient().call<{ id: number; fullname: string }[]>(
+        WS.searchParticipants,
+        { courseid: courseId, search: query, searchanywhere: true, page, perpage: pageSize },
+        reqOpts(signal),
+      );
+      return {
+        courseId,
+        page,
+        possibleNextPage: users.length === pageSize ? page + 1 : null,
+        items: users.map((u) => ({ userId: u.id, fullname: u.fullname })),
       };
     },
   }),

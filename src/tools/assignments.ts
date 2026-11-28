@@ -145,6 +145,7 @@ export interface MoodleComment {
 }
 
 interface CommentsResponse {
+  warnings?: { message: string }[];
   comments: MoodleComment[];
   count?: number;
 }
@@ -187,7 +188,7 @@ export function compactFiles(plugins: SubmissionPlugin[] | undefined, excludeAre
   );
 }
 
-function editorText(plugins: SubmissionPlugin[] | undefined, type: string): string | null {
+export function editorText(plugins: SubmissionPlugin[] | undefined, type: string): string | null {
   const field = plugins?.find((p) => p.type === type)?.editorfields?.[0];
   if (!field) return null;
   const text = htmlToText(field.text);
@@ -348,7 +349,7 @@ export function compactComment(c: MoodleComment) {
 /** Предохранитель от бесконечного листания, если Moodle не отдал count. */
 const MAX_COMMENT_PAGES = 20;
 
-async function fetchComments(cmid: number, submissionId: number, options?: CallOptions) {
+export async function fetchComments(cmid: number, submissionId: number, options?: CallOptions) {
   const area = commentArea(cmid, submissionId);
   const byId = new Map<number, MoodleComment>();
   let complete = false;
@@ -367,6 +368,7 @@ async function fetchComments(cmid: number, submissionId: number, options?: CallO
       break;
     }
     for (const comment of resp.comments) byId.set(comment.id, comment);
+    if (resp.warnings?.length) break;
     if (resp.count !== undefined && byId.size >= resp.count) {
       complete = true;
       break;

@@ -7,6 +7,7 @@
  */
 export const WS = {
     siteInfo: 'core_webservice_get_site_info',
+    searchParticipants: 'core_enrol_search_users',
     userCourses: 'core_enrol_get_users_courses',
     moduleByInstance: 'core_course_get_course_module_by_instance',
     courseModule: 'core_course_get_course_module',

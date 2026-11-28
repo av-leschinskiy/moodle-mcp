@@ -114,6 +114,7 @@ export declare function compactFiles(plugins: SubmissionPlugin[] | undefined, ex
     modifiedAt: string | null;
     url: string;
 }[];
+export declare function editorText(plugins: SubmissionPlugin[] | undefined, type: string): string | null;
 export declare function fetchSubmissionStatus(assignmentId: number, userId: number, options?: CallOptions): Promise<SubmissionStatusResponse>;
 export declare function selectAttempt(status: SubmissionStatusResponse, attemptNumber?: number): {
     sub: Submission | undefined;
@@ -167,6 +168,10 @@ export declare function compactComment(c: MoodleComment): {
     createdAt: string | null;
     text: string;
 };
+export declare function fetchComments(cmid: number, submissionId: number, options?: CallOptions): Promise<{
+    items: MoodleComment[];
+    complete: boolean;
+}>;
 export declare function assignmentSummary(a: Assignment): {
     id: number;
     cmid: number;

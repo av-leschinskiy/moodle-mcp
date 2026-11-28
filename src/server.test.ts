@@ -55,6 +55,7 @@ describe('регистрация тулов', () => {
       'moodle_add_submission_comment',
       'moodle_apply_material_edit',
       'moodle_grant_extension',
+      'moodle_return_submission_with_reason',
       'moodle_revert_submission_to_draft',
       'moodle_save_grade',
     ]);

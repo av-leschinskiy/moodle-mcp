@@ -43,7 +43,7 @@ export function compactFiles(plugins, excludeAreas = []) {
         url: cleanFileUrl(f.fileurl),
     }))));
 }
-function editorText(plugins, type) {
+export function editorText(plugins, type) {
     const field = plugins?.find((p) => p.type === type)?.editorfields?.[0];
     if (!field)
         return null;
@@ -160,7 +160,7 @@ export function compactComment(c) {
 }
 /** Предохранитель от бесконечного листания, если Moodle не отдал count. */
 const MAX_COMMENT_PAGES = 20;
-async function fetchComments(cmid, submissionId, options) {
+export async function fetchComments(cmid, submissionId, options) {
     const area = commentArea(cmid, submissionId);
     const byId = new Map();
     let complete = false;
@@ -178,6 +178,8 @@ async function fetchComments(cmid, submissionId, options) {
         }
         for (const comment of resp.comments)
             byId.set(comment.id, comment);
+        if (resp.warnings?.length)
+            break;
         if (resp.count !== undefined && byId.size >= resp.count) {
             complete = true;
             break;

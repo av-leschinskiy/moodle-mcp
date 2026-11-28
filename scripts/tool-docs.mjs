@@ -29,6 +29,7 @@ const CATEGORIES = [
   ['siteTools', 'Site', 'who I am, Moodle version, available functions, my courses'],
   ['assignmentsTools', 'Assignments and submissions', 'course assignments, participants and submission statuses, what needs the teacher across a course, full submission'],
   ['courseTools','Course materials','ordered course outline, pages and feedback survey aggregates'],
+  ['attemptTools','Submission history','compare two attempts, online text, previous feedback and attachments'],
   ['comparisonTools','Course copies','compare material titles, dates and link targets across two courses'],
   ['editorTools','Material editing','preview and apply changes through signed-in Chrome'],
   ['progressTools','Participant progress','course gradebook and passing thresholds'],

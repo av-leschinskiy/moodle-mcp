@@ -161,6 +161,94 @@ export declare const gradingTools: {
         extensionDueAt: string | null;
         changed: boolean;
     }>;
+    moodle_return_submission_with_reason: import("./types.js").ToolDef<z.ZodObject<{
+        assignmentId: z.ZodNumber;
+        userId: z.ZodNumber;
+        reason: z.ZodString;
+        expectedState: z.ZodObject<{
+            attempt: z.ZodNumber;
+            submission: z.ZodString;
+            feedback: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        }, {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        }>;
+        confirmGroup: z.ZodOptional<z.ZodBoolean>;
+        resumeOnly: z.ZodOptional<z.ZodBoolean>;
+        verifiedWindowInMoodle: z.ZodOptional<z.ZodBoolean>;
+    }, "strip", z.ZodTypeAny, {
+        assignmentId: number;
+        userId: number;
+        reason: string;
+        expectedState: {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        };
+        confirmGroup?: boolean | undefined;
+        resumeOnly?: boolean | undefined;
+        verifiedWindowInMoodle?: boolean | undefined;
+    }, {
+        assignmentId: number;
+        userId: number;
+        reason: string;
+        expectedState: {
+            attempt: number;
+            submission: string;
+            feedback: string;
+        };
+        confirmGroup?: boolean | undefined;
+        resumeOnly?: boolean | undefined;
+        verifiedWindowInMoodle?: boolean | undefined;
+    }>, z.ZodTypeAny, {
+        assignmentId: number;
+        userId: number;
+        attempt: number;
+        outcome: string;
+        commentId: null;
+        revertAttempted: boolean;
+        detail: string;
+        next: string;
+    } | {
+        assignmentId: number;
+        userId: number;
+        attempt: number;
+        outcome: string;
+        commentId: null;
+        revertAttempted: boolean;
+        next: string;
+    } | {
+        assignmentId: number;
+        userId: number;
+        attempt: number;
+        outcome: string;
+        commentId: number;
+        revertAttempted: boolean;
+        detail: string;
+    } | {
+        assignmentId: number;
+        userId: number;
+        attempt: number;
+        commentId: number;
+        revertAttempted: boolean;
+        outcome: string;
+        status: string | null;
+        detail: string | undefined;
+    } | {
+        assignmentId: number;
+        userId: number;
+        attempt: number;
+        commentId: number;
+        revertAttempted: boolean;
+        outcome: string;
+        detail: string;
+        next: string;
+    }>;
     moodle_revert_submission_to_draft: import("./types.js").ToolDef<z.ZodObject<{
         assignmentId: z.ZodNumber;
         userId: z.ZodNumber;

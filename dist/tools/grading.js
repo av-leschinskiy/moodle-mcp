@@ -8,9 +8,9 @@ import { z } from 'zod';
 import { WS } from '../api/functions.js';
 import { encodeParams, getMoodleClient } from '../api/moodle-client.js';
 import { composeFeedback, loadFeedbackImages, MAX_FEEDBACK_IMAGE_BYTES, MAX_FEEDBACK_IMAGES, } from '../utils/feedback-images.js';
-import { describeGradeType, htmlToText, parseGrade, isoTime } from '../utils/format.js';
+import { describeGradeType, htmlToText, plainToHtml, parseGrade, isoTime, } from '../utils/format.js';
 import { assignmentIdSchema, userIdSchema } from '../utils/schemas.js';
-import { compactComment, fetchSubmissionStatus, gradingState, gradingStateSchema, selectAttempt, submissionCommentArea, } from './assignments.js';
+import { compactComment, fetchSubmissionStatus, fetchComments, gradingState, gradingStateSchema, selectAttempt, submissionCommentArea, } from './assignments.js';
 import { resubmissionWindow } from './resubmission.js';
 import { fetchSiteInfo } from './site.js';
 import { defineTool, reqOpts } from './types.js';
@@ -76,6 +76,9 @@ async function uploadImages(images, opts) {
 const activeWrites = new Set();
 async function participantWrite(args, work) {
     const key = JSON.stringify([getMoodleClient().siteUrl, args.assignmentId, args.userId]);
+    return lockedWrite(key, work);
+}
+async function lockedWrite(key, work) {
     if (activeWrites.has(key))
         throw new Error('A write for this participant and assignment is already in progress. Wait for its result and read the current state.');
     activeWrites.add(key);
@@ -85,6 +88,27 @@ async function participantWrite(args, work) {
     finally {
         activeWrites.delete(key);
     }
+}
+function assertOpen(window, verifiedWindowInMoodle) {
+    if (window.window !== 'open' && !(window.window === 'unknown' && verifiedWindowInMoodle))
+        throw new Error('Cannot confirm resubmission window: ' +
+            window.window +
+            '. ' +
+            (window.window === 'closed'
+                ? 'Confirm a personal extension first.'
+                : 'Check participant availability in Moodle.'));
+}
+async function revertToDraft(assignmentId, userId, opts) {
+    // Неудача приходит не исключением, а списком предупреждений.
+    const warnings = await getMoodleClient().call(WS.revertToDraft, { assignmentid: assignmentId, userids: [userId] }, { ...opts, mutation: true });
+    if (warnings.length > 0) {
+        const detail = warnings.map((w) => w.message ?? w.warningcode).join('; ');
+        throw new Error(`Moodle did not revert the submission: ${detail}`);
+    }
+}
+async function postComment(area, content, opts) {
+    const [added] = await getMoodleClient().call(WS.addComments, { comments: [{ ...area, content }] }, { ...opts, mutation: true });
+    return added;
 }
 export const gradingTools = {
     moodle_save_grade: defineTool({
@@ -256,7 +280,7 @@ export const gradingTools = {
             const opts = reqOpts(signal);
             const sub = requireSubmission(await fetchSubmissionStatus(args.assignmentId, args.userId, opts), args.userId);
             const area = await submissionCommentArea(args.assignmentId, sub.id, opts);
-            const [added] = await getMoodleClient().call(WS.addComments, { comments: [{ ...area, content: args.text }] }, { ...opts, mutation: true });
+            const added = await postComment(area, args.text, opts);
             return {
                 added: true,
                 assignmentId: args.assignmentId,
@@ -330,6 +354,133 @@ export const gradingTools = {
             });
         },
     }),
+    moodle_return_submission_with_reason: defineTool({
+        description: 'THE STUDENT WILL SEE the confirmed reason and the return to draft. Confirm both together, including the group when applicable. Copy expectedState from the reviewed submission. If interrupted, use resumeOnly with the same inputs to continue after an existing comment. Check commentId and status after partial results.',
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+        inputSchema: z.object({
+            assignmentId: assignmentIdSchema,
+            userId: userIdSchema,
+            reason: z.string().trim().min(1),
+            expectedState: gradingStateSchema,
+            confirmGroup: z
+                .boolean()
+                .optional()
+                .describe('Set only after the teacher confirmed the return for the entire group.'),
+            resumeOnly: z
+                .boolean()
+                .optional()
+                .describe('Continue only if this teacher’s matching reason is already present for this revision. Never post another comment.'),
+            verifiedWindowInMoodle: z
+                .boolean()
+                .optional()
+                .describe('Teacher verified participant dates in Moodle after an unknown API result.'),
+        }),
+        async execute(args, signal) {
+            return participantWrite(args, async () => {
+                const { assignmentId, userId, reason, expectedState } = args;
+                const opts = reqOpts(signal);
+                const check = async () => {
+                    const status = await fetchSubmissionStatus(assignmentId, userId, opts);
+                    const selected = selectAttempt(status), sub = requireSubmission(status, userId);
+                    if (sub.status !== 'submitted')
+                        throw new Error('Current submission status: ' + sub.status + '. No return needed unless submitted.');
+                    const state = gradingState(assignmentId, userId, selected);
+                    if (state.submission !== expectedState.submission ||
+                        state.attempt !== expectedState.attempt ||
+                        state.feedback !== expectedState.feedback)
+                        throw new Error('The reviewed submission or feedback changed. Review it again.');
+                    const window = await resubmissionWindow(assignmentId, userId, status, opts);
+                    assertOpen(window, args.verifiedWindowInMoodle);
+                    if (window.groupSubmission && !args.confirmGroup)
+                        throw new Error('Confirm the group return before continuing.');
+                    return sub;
+                };
+                const sub = await check();
+                const key = JSON.stringify([getMoodleClient().siteUrl, 'submission', assignmentId, sub.id]);
+                return lockedWrite(key, async () => {
+                    const area = await submissionCommentArea(assignmentId, sub.id, opts);
+                    const teacher = await fetchSiteInfo(opts);
+                    const thread = await fetchComments(area.instanceid, sub.id, opts);
+                    const normalize = (text) => text.replace(/\s+/g, ' ').trim();
+                    const existing = thread.items.findLast((c) => c.userid === teacher.userid &&
+                        c.timecreated >= sub.timemodified &&
+                        normalize(htmlToText(c.content)) === normalize(reason));
+                    const target = { assignmentId, userId, attempt: sub.attemptnumber };
+                    let commentId = existing?.id;
+                    if (!commentId) {
+                        if (args.resumeOnly || !thread.complete)
+                            throw new Error('Cannot confirm the existing reason in the comment thread. Inspect it before posting.');
+                        await check();
+                        try {
+                            commentId = (await postComment(area, plainToHtml(reason), opts))?.id;
+                        }
+                        catch (error) {
+                            return {
+                                ...target,
+                                outcome: 'comment_unconfirmed',
+                                commentId: null,
+                                revertAttempted: false,
+                                detail: String(error),
+                                next: 'Read the thread and use resumeOnly to continue without posting.',
+                            };
+                        }
+                        if (!commentId)
+                            return {
+                                ...target,
+                                outcome: 'comment_unconfirmed',
+                                commentId: null,
+                                revertAttempted: false,
+                                next: 'Read the thread and use resumeOnly.',
+                            };
+                    }
+                    try {
+                        await check();
+                    }
+                    catch (error) {
+                        return {
+                            ...target,
+                            outcome: 'comment_visible',
+                            commentId,
+                            revertAttempted: false,
+                            detail: String(error),
+                        };
+                    }
+                    // Moodle мог применить запрос до разрыва связи. В любом случае читаем результат.
+                    let detail;
+                    try {
+                        await revertToDraft(assignmentId, userId, opts);
+                    }
+                    catch (error) {
+                        detail = String(error);
+                    }
+                    try {
+                        const after = selectAttempt(await fetchSubmissionStatus(assignmentId, userId, opts)).sub;
+                        const returned = after?.id === sub.id &&
+                            after.attemptnumber === sub.attemptnumber &&
+                            after.status === 'draft';
+                        return {
+                            ...target,
+                            commentId,
+                            revertAttempted: true,
+                            outcome: returned ? 'returned' : 'comment_visible',
+                            status: after?.status ?? null,
+                            detail,
+                        };
+                    }
+                    catch (error) {
+                        return {
+                            ...target,
+                            commentId,
+                            revertAttempted: true,
+                            outcome: 'return_unconfirmed',
+                            detail: detail ?? String(error),
+                            next: 'Read the current status before resuming.',
+                        };
+                    }
+                });
+            });
+        },
+    }),
     moodle_revert_submission_to_draft: defineTool({
         description: "Returns a participant's submitted work for rework: the submission goes back to draft, " +
             'the student can edit it and submit again while the assignment accepts submissions (due ' +
@@ -357,22 +508,10 @@ export const gradingTools = {
                     throw new Error(`Submission of participant ${args.userId} is "${sub.status}", not submitted: nothing to revert.`);
                 }
                 const window = await resubmissionWindow(args.assignmentId, args.userId, status, opts);
-                if (window.window !== 'open' &&
-                    !(window.window === 'unknown' && args.verifiedWindowInMoodle))
-                    throw new Error('Cannot confirm resubmission window: ' +
-                        window.window +
-                        '. ' +
-                        (window.window === 'closed'
-                            ? 'Confirm a personal extension first.'
-                            : 'Check participant availability in Moodle.'));
-                // Неудача приходит не исключением, а списком предупреждений.
-                const warnings = await getMoodleClient().call(WS.revertToDraft, { assignmentid: args.assignmentId, userids: [args.userId] }, { ...opts, mutation: true });
-                if (warnings.length > 0) {
-                    const detail = warnings.map((w) => w.message ?? w.warningcode).join('; ');
-                    throw new Error(`Moodle did not revert the submission: ${detail}`);
-                }
+                assertOpen(window, args.verifiedWindowInMoodle);
+                await revertToDraft(args.assignmentId, args.userId, opts);
                 const after = await fetchSubmissionStatus(args.assignmentId, args.userId, opts);
-                const afterSub = after.lastattempt?.submission ?? after.lastattempt?.teamsubmission;
+                const afterSub = selectAttempt(after).sub;
                 return {
                     window,
                     reverted: afterSub?.status === 'draft',

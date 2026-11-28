@@ -5,6 +5,7 @@
 
 import { assignmentsTools } from './assignments.js';
 import { courseTools } from './course.js';
+import { attemptTools } from './attempts.js';
 import { comparisonTools } from './comparison.js';
 import { editorTools } from './material-editor.js';
 import { filesTools } from './files.js';
@@ -17,6 +18,7 @@ export const allTools = {
   ...progressTools,
   ...courseTools,
   ...comparisonTools,
+  ...attemptTools,
   ...editorTools,
   ...assignmentsTools,
   ...filesTools,
@@ -26,6 +28,7 @@ export const allTools = {
 export {
   progressTools,
   comparisonTools,
+  attemptTools,
   courseTools,
   editorTools,
   assignmentsTools,
