@@ -1,1 +1,1 @@
-{"version":3,"file":"progress.d.ts","sourceRoot":"","sources":["../../src/tools/progress.ts"],"names":[],"mappings":"AAAA,OAAO,EAAE,CAAC,EAAE,MAAM,KAAK,CAAC;AA8CxB,eAAO,MAAM,aAAa;IACxB,+BAA+B;;;;;;;;;;;;;;;;;;;;;;;;;;;;;CAyEhC,CAAC"}
+{"version":3,"file":"progress.d.ts","sourceRoot":"","sources":["../../src/tools/progress.ts"],"names":[],"mappings":"AAAA,OAAO,EAAE,CAAC,EAAE,MAAM,KAAK,CAAC;AA8CxB,eAAO,MAAM,aAAa;IACxB,+BAA+B;;;;;;;;;;;;;;;;;;;;;;;;;;;;;CAoEhC,CAAC"}

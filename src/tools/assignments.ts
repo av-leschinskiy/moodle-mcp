@@ -58,10 +58,6 @@ interface AssignmentsResponse {
   courses: { id: number; assignments: Assignment[] }[];
 }
 
-interface CourseModuleResponse {
-  cm: { id: number; course: number; instance: number; grade?: number; gradepass?: string | number };
-}
-
 interface Participant {
   id: number;
   fullname: string;
@@ -271,6 +267,14 @@ export function gradingState(
   };
 }
 
+function listParticipants(assignmentId: number, options?: CallOptions) {
+  return getMoodleClient().call<Participant[]>(
+    WS.listParticipants,
+    { assignid: assignmentId, groupid: 0, filter: '', includeenrolments: false },
+    options,
+  );
+}
+
 /**
  * Имя участника задания. mod_assign_get_participant учитывает фильтр и настройки
  * таблицы оценивания, которые преподаватель выставил в браузере (тот же
@@ -292,11 +296,7 @@ async function participantName(
     return p.fullname;
   } catch (err) {
     if (!(err instanceof MoodleRequestError) || err.errorcode !== 'userisfilteredout') throw err;
-    const all = await client.call<Participant[]>(
-      WS.listParticipants,
-      { assignid: assignmentId, groupid: 0, filter: '' },
-      options,
-    );
+    const all = await listParticipants(assignmentId, options);
     const p = all.find((x) => x.id === userId);
     if (!p) throw err;
     return p.fullname;
@@ -404,6 +404,18 @@ async function mapLimit<T, R>(
   return results;
 }
 
+// Ограничиваем объём одного ответа: сдачи могут содержать длинные тексты.
+const QUEUE_BATCH_SIZE = 8;
+
+async function assignmentRecords(assignmentids: number[], options?: CallOptions) {
+  const client = getMoodleClient();
+  const [submissions, grades] = await Promise.all([
+    client.call<SubmissionsResponse>(WS.submissions, { assignmentids }, options),
+    client.call<GradesResponse>(WS.grades, { assignmentids }, options),
+  ]);
+  return { submissions, grades };
+}
+
 /**
  * Участники задания со сдачей, оценкой и состоянием разбора. Комментарии
  * запрашиваются только у тех, у кого есть запись сдачи: без неё их нет, а
@@ -416,16 +428,11 @@ async function collectSubmissionRows(
   assignmentId: number,
   cmid: number | undefined,
   options?: CallOptions,
+  records?: Awaited<ReturnType<typeof assignmentRecords>>,
 ) {
-  const client = getMoodleClient();
-  const [participants, submissions, grades] = await Promise.all([
-    client.call<Participant[]>(
-      WS.listParticipants,
-      { assignid: assignmentId, groupid: 0, filter: '' },
-      options,
-    ),
-    client.call<SubmissionsResponse>(WS.submissions, { assignmentids: [assignmentId] }, options),
-    client.call<GradesResponse>(WS.grades, { assignmentids: [assignmentId] }, options),
+  const [participants, { submissions, grades }] = await Promise.all([
+    listParticipants(assignmentId, options),
+    records ?? assignmentRecords([assignmentId], options),
   ]);
 
   const subByUser = latestByUser(
@@ -634,7 +641,7 @@ function countReviews(summary: ReturnType<typeof reviewSummary>, rows: Submissio
     if (row.commentsUnavailable) summary.commentsUnavailable++;
   }
 }
-const REVIEW_FILTERS = ['needs_attention', 'open'] as const;
+const REVIEW_FILTERS = ['needs_attention', 'open', 'needs_grading'] as const;
 
 export const assignmentsTools = {
   moodle_get_assignment: defineTool({
@@ -674,12 +681,7 @@ export const assignmentsTools = {
       const passGrades = await Promise.all(
         assignments.map(async (a) => {
           try {
-            const { cm } = await client.call<CourseModuleResponse>(
-              WS.courseModule,
-              { cmid: a.cmid },
-              opts,
-            );
-            return cm.gradepass;
+            return await client.modulePassGrade(a.cmid, opts);
           } catch (err) {
             log(
               'warning',
@@ -744,7 +746,7 @@ export const assignmentsTools = {
     description:
       'Submissions across all assignments of a course that need the teacher (or, with ' +
       'status=open, are not finished yet), in one call: assignment, participant, Moodle status, ' +
-      'review, submission / grade / last comment times. ' +
+      'review, submission / grade / last comment times. With status=needs_grading, returns a fast list based only on Moodle’s requiregrading flag, with assignment and participant ids and names. ' +
       REVIEW_STATES_HELP +
       ' counts gives the number of returned items per review state. Then moodle_get_submission ' +
       'for the submission itself and its comments.',
@@ -756,41 +758,69 @@ export const assignmentsTools = {
         .default('needs_attention')
         .describe(
           'needs_attention — the teacher has to act; open — also submissions waiting for the ' +
-            'student (awaiting_student, rework)',
+            'student (awaiting_student, rework); needs_grading — fast Moodle grading queue without comment review',
         ),
     }),
     async execute(args, signal) {
       const opts = reqOpts(signal);
       const assignments = await courseAssignments(args.courseId, opts);
+      if (args.status === 'needs_grading') {
+        const items = [];
+        for (const a of assignments) {
+          const participants = await listParticipants(a.id, opts);
+          for (const p of participants.filter((participant) => participant.requiregrading)) {
+            items.push({
+              assignmentId: a.id,
+              assignment: a.name,
+              userId: p.id,
+              fullname: p.fullname,
+              ...(p.suspended ? { suspended: true } : {}),
+            });
+          }
+        }
+        return {
+          courseId: args.courseId,
+          assignments: assignments.length,
+          filter: args.status,
+          counts: { needs_grading: items.length },
+          items,
+        };
+      }
       const summary = reviewSummary();
 
       // Задания по очереди: внутри задания комментарии и так идут пачкой, а
       // параллель по заданиям умножила бы нагрузку на сайт.
       const items = [];
-      for (const a of assignments) {
-        const rows = await collectSubmissionRows(a.id, a.cmid, opts);
-        countReviews(summary, rows);
-        for (const r of rows.filter(ROW_MATCHES[args.status])) {
-          items.push({
-            assignmentId: a.id,
-            assignment: a.name,
-            userId: r.userId,
-            fullname: r.fullname,
-            review: r.review,
-            status: r.status,
-            attempt: r.attempt,
-            modifiedAt: r.modifiedAt,
-            grade: r.grade,
-            gradedAt: r.gradedAt,
-            teacherCommentAt: r.teacherCommentAt,
-            studentCommentAt: r.studentCommentAt,
-            ...(r.suspended ? { suspended: true } : {}),
-            ...(r.commentsPartial ? { commentsPartial: true } : {}),
-            ...(r.commentsUnavailable ? { commentsUnavailable: true } : {}),
-          });
+      for (let start = 0; start < assignments.length; start += QUEUE_BATCH_SIZE) {
+        const batch = assignments.slice(start, start + QUEUE_BATCH_SIZE);
+        const records = await assignmentRecords(
+          batch.map((a) => a.id),
+          opts,
+        );
+        for (const a of batch) {
+          const rows = await collectSubmissionRows(a.id, a.cmid, opts, records);
+          countReviews(summary, rows);
+          for (const r of rows.filter(ROW_MATCHES[args.status])) {
+            items.push({
+              assignmentId: a.id,
+              assignment: a.name,
+              userId: r.userId,
+              fullname: r.fullname,
+              review: r.review,
+              status: r.status,
+              attempt: r.attempt,
+              modifiedAt: r.modifiedAt,
+              grade: r.grade,
+              gradedAt: r.gradedAt,
+              teacherCommentAt: r.teacherCommentAt,
+              studentCommentAt: r.studentCommentAt,
+              ...(r.suspended ? { suspended: true } : {}),
+              ...(r.commentsPartial ? { commentsPartial: true } : {}),
+              ...(r.commentsUnavailable ? { commentsUnavailable: true } : {}),
+            });
+          }
         }
       }
-
       const counts: Partial<Record<ReviewState, number>> = {};
       for (const i of items) counts[i.review] = (counts[i.review] ?? 0) + 1;
       return {

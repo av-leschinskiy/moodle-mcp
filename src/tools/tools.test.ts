@@ -461,50 +461,71 @@ describe('moodle_list_pending_submissions', () => {
           { id: 10, assignments: [assignment(5, 77, 'Первое'), assignment(6, 78, 'Второе')] },
         ],
       }),
-      mod_assign_list_participants: () => [participant(101), participant(102)],
-      mod_assign_get_submissions: (p) => ({
+      mod_assign_list_participants: ({ assignid }) => [
+        { ...participant(101), requiregrading: assignid === '5' },
+        participant(102),
+      ],
+      mod_assign_get_submissions: () => ({
         assignments: [
-          p['assignmentids[0]'] === '5'
-            ? {
-                assignmentid: 5,
-                submissions: [
-                  submission(1, 101, 'submitted', 1_700_000_100),
-                  submission(2, 102, 'submitted', 1_700_000_100),
-                ],
-              }
-            : { assignmentid: 6, submissions: [submission(3, 101, 'draft', 1_700_000_100)] },
+          { assignmentid: 6, submissions: [submission(3, 101, 'draft', 1_700_000_100)] },
+          {
+            assignmentid: 5,
+            submissions: [
+              submission(1, 101, 'submitted', 1_700_000_100),
+              submission(2, 102, 'submitted', 1_700_000_100),
+            ],
+          },
         ],
       }),
-      mod_assign_get_grades: (p) => ({
+      mod_assign_get_grades: () => ({
         assignments: [
           {
-            assignmentid: Number(p['assignmentids[0]']),
-            grades:
-              p['assignmentids[0]'] === '5'
-                ? [
-                    {
-                      userid: 102,
-                      attemptnumber: 0,
-                      timemodified: 1_700_000_200,
-                      grader: 2,
-                      grade: '100',
-                    },
-                  ]
-                : [
-                    {
-                      userid: 101,
-                      attemptnumber: 0,
-                      timemodified: 1_700_000_200,
-                      grader: 2,
-                      grade: '-1',
-                    },
-                  ],
+            assignmentid: 5,
+            grades: [
+              {
+                userid: 102,
+                attemptnumber: 0,
+                timemodified: 1_700_000_200,
+                grader: 2,
+                grade: '100',
+              },
+            ],
+          },
+          {
+            assignmentid: 6,
+            grades: [
+              {
+                userid: 101,
+                attemptnumber: 0,
+                timemodified: 1_700_000_200,
+                grader: 2,
+                grade: '-1',
+              },
+            ],
           },
         ],
       }),
       core_comment_get_comments: () => ({ comments: [], count: 0 }),
     });
   }
+
+  it('быстрая очередь читает только участников и отбирает requiregrading', async () => {
+    const calls = stubCourse();
+    const result = await assignmentsTools.moodle_list_pending_submissions.execute({
+      courseId: 10,
+      status: 'needs_grading',
+    });
+    expect(result.items).toEqual([
+      { assignmentId: 5, assignment: 'Первое', userId: 101, fullname: 'Студент 101' },
+    ]);
+    expect(result.counts).toEqual({ needs_grading: 1 });
+    expect(calls.map((c) => c.wsfunction)).toEqual([
+      'mod_assign_get_assignments',
+      'mod_assign_list_participants',
+      'mod_assign_list_participants',
+    ]);
+    expect(calls.slice(1).map((c) => c.params.includeenrolments)).toEqual(['0', '0']);
+  });
 
   it('по всем заданиям курса — только требующие действия, cmid из списка заданий', async () => {
     const calls = stubCourse();
@@ -514,6 +535,11 @@ describe('moodle_list_pending_submissions', () => {
       status: 'needs_attention',
     });
 
+    for (const method of ['mod_assign_get_submissions', 'mod_assign_get_grades']) {
+      expect(calls.filter((c) => c.wsfunction === method).map((c) => c.params)).toEqual([
+        { 'assignmentids[0]': '5', 'assignmentids[1]': '6' },
+      ]);
+    }
     expect(result).toMatchObject({
       courseId: 10,
       assignments: 2,
@@ -547,6 +573,7 @@ describe('moodle_list_pending_submissions', () => {
       status: 'open',
     });
 
+    if (result.filter !== 'open') throw new Error('wrong queue');
     expect(result.items.map((i) => [i.assignmentId, i.userId, i.review])).toEqual([
       [5, 101, 'new_submission'],
       [6, 101, 'rework'],

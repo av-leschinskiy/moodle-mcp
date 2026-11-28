@@ -253,6 +253,51 @@ describe('MoodleClient.openFile', () => {
     expect(await response.text()).toBe('data');
   });
 
+  it.each([16, 150_000])('сохраняет исходные байты JSON длиной %i с BOM', async (length) => {
+    const bytes = Buffer.from('\uFEFF' + JSON.stringify({ data: 'я'.repeat(length) }));
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response(bytes, { headers: { 'Content-Type': 'application/json' } }),
+    );
+    const { response } = await fakeClient().openFile(FAKE_SITE + '/pluginfile.php/1/a.json');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+  });
+
+  it('начинает передавать большой JSON до получения конца файла', async () => {
+    let source!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        source = c;
+      },
+    });
+    const first = new TextEncoder().encode('["' + 'x'.repeat(100_000));
+    source.enqueue(first);
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response(stream, { headers: { 'Content-Type': 'application/json' } }),
+    );
+    const { response } = await fakeClient().openFile(FAKE_SITE + '/pluginfile.php/1/a.json');
+    const reader = response.body!.getReader();
+    expect((await reader.read()).value).toEqual(first);
+    source.enqueue(new TextEncoder().encode('"]'));
+    source.close();
+    expect((await reader.read()).value).toEqual(new TextEncoder().encode('"]'));
+    expect((await reader.read()).done).toBe(true);
+  });
+  it('отличает длинную ошибку Moodle от одноимённого поля во вложении', async () => {
+    const data = JSON.stringify({
+      exception: 'moodle_exception',
+      errorcode: 'invalidtoken',
+      message: 'x'.repeat(100_000),
+    });
+    const headers = new Headers({ 'content-type': 'application/json' });
+    vi.stubGlobal('fetch', async () => new Response(data, { headers }));
+    const read = () => fakeClient().openFile(FAKE_SITE + '/pluginfile.php/1/trace.json');
+    await expect(read()).rejects.toMatchObject({ kind: 'auth' });
+    headers.set('Content-Disposition', 'attachment; filename="trace.json"');
+    expect(await (await read()).response.text()).toBe(data);
+  });
+
   it('JSON-исключение вместо файла становится ошибкой', async () => {
     vi.stubGlobal(
       'fetch',
@@ -267,4 +312,29 @@ describe('MoodleClient.openFile', () => {
       kind: 'auth',
     });
   });
+});
+
+it('кэширует доступный и отсутствующий порог по токену и модулю до истечения срока', async () => {
+  let credential = 'teacher-a';
+  const client = new MoodleClient({ siteUrl: FAKE_SITE, getToken: async () => credential });
+  const fetch = vi.fn(async () =>
+    jsonResponse({ cm: credential === 'teacher-a' ? {} : { gradepass: '60' } }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  vi.useFakeTimers();
+  try {
+    expect(await client.modulePassGrade(5)).toBeUndefined();
+    expect(await client.modulePassGrade(5)).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    credential = 'teacher-b';
+    expect(await client.modulePassGrade(5)).toBe(60);
+    expect(await client.modulePassGrade(5)).toBe(60);
+    expect(await client.modulePassGrade(6)).toBe(60);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(61_000);
+    expect(await client.modulePassGrade(5)).toBe(60);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
 });

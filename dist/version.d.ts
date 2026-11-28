@@ -7,9 +7,9 @@
  * Точная идентификация выпуска — VERSION. Суффикс `-dirty` означает, что при
  * сборке были незакоммиченные правки, то есть dist мог разойтись с коммитом.
  */
-export declare const VERSION = "0.4.0";
-export declare const BASE_COMMIT = "ee6d7144aa9e88ee51cc67e61720dee21a8eaa1c";
-export declare const BASE_COMMIT_SHORT = "ee6d714";
+export declare const VERSION = "0.5.0";
+export declare const BASE_COMMIT = "5f7103671d7761ac4ac18df7e54cf4d757e262b1";
+export declare const BASE_COMMIT_SHORT = "5f71036";
 export declare const BUILD_DATE = "2026-11-28";
 export declare const PACKAGE_NAME = "@av-leschinskiy/moodle-mcp";
 //# sourceMappingURL=version.d.ts.map

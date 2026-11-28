@@ -185,14 +185,29 @@ export declare const allTools: {
     }>;
     readonly moodle_list_pending_submissions: import("./types.js").ToolDef<import("zod").ZodObject<{
         courseId: import("zod").ZodNumber;
-        status: import("zod").ZodDefault<import("zod").ZodEnum<["needs_attention", "open"]>>;
+        status: import("zod").ZodDefault<import("zod").ZodEnum<["needs_attention", "open", "needs_grading"]>>;
     }, "strip", import("zod").ZodTypeAny, {
         courseId: number;
-        status: "needs_attention" | "open";
+        status: "needs_attention" | "needs_grading" | "open";
     }, {
         courseId: number;
-        status?: "needs_attention" | "open" | undefined;
+        status?: "needs_attention" | "needs_grading" | "open" | undefined;
     }>, import("zod").ZodTypeAny, {
+        courseId: number;
+        assignments: number;
+        filter: "needs_grading";
+        counts: {
+            needs_grading: number;
+        };
+        items: {
+            assignmentId: number;
+            assignment: string;
+            userId: number;
+            fullname: string;
+            suspended?: boolean;
+        }[];
+        reviewSummary?: never;
+    } | {
         courseId: number;
         assignments: number;
         reviewSummary: {

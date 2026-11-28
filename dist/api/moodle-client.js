@@ -14,6 +14,8 @@
  * Ретраи — только для чтения (network/timeout/5xx/429). Вызов с
  * `mutation: true` не повторяется: оценка не должна записаться дважды.
  */
+import { createHash } from 'node:crypto';
+import { WS } from './functions.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { getToken, LOGIN_HINT } from '../auth/token-store.js';
 import { getConfig } from '../config.js';
@@ -91,6 +93,35 @@ const BACKOFF_BASE_MS = 300;
  * на JSON-ответы, а архив сдачи в десятки мегабайт законно качается дольше.
  */
 export const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
+// JSON-файл и ошибка pluginfile могут иметь один MIME-тип. Читаем ограниченную
+// копию потока для диагностики, а получателю отдаём исходные байты.
+async function fileErrorPreview(response) {
+    if (!response.body)
+        return '';
+    const limit = 64 * 1024;
+    const reader = response.clone().body.getReader();
+    const chunks = [];
+    let size = 0;
+    try {
+        while (size <= limit) {
+            const { done, value } = await reader.read();
+            if (done)
+                return new TextDecoder().decode(Buffer.concat(chunks, size));
+            chunks.push(value.subarray(0, limit - size));
+            size += value.byteLength;
+        }
+    }
+    finally {
+        void reader.cancel().catch(() => { });
+        reader.releaseLock();
+    }
+    // Длинная диагностика Moodle начинается полем exception. Только для
+    // такого неоднозначного ответа разбираем JSON до конца.
+    const prefix = new TextDecoder().decode(Buffer.concat(chunks, limit));
+    if (/^\s*\{\s*"exception"\s*:/.test(prefix))
+        return response.clone().text();
+    return undefined;
+}
 function isRetriable(err) {
     if (!(err instanceof Error))
         return false;
@@ -124,6 +155,7 @@ export class MoodleClient {
     getToken;
     timeoutMs;
     retries;
+    passGrades = new Map();
     constructor(config) {
         this.siteUrl = config.siteUrl.replace(/\/+$/, '');
         this.getToken = config.getToken;
@@ -133,6 +165,25 @@ export class MoodleClient {
     /** Вызывает функцию веб-сервиса и возвращает разобранный JSON. */
     async call(wsfunction, params = {}, options) {
         const token = await this.loadToken(wsfunction);
+        return this.callWithToken(token, wsfunction, params, options);
+    }
+    /** Порог общий для участников. Видимость зависит от текущего токена. */
+    async modulePassGrade(cmid, options) {
+        options?.signal?.throwIfAborted();
+        const token = await this.loadToken(WS.courseModule);
+        const key = createHash('sha256').update(token).digest('hex') + '/' + cmid;
+        const entry = this.passGrades.get(key);
+        if (entry && Date.now() < entry.expires)
+            return entry.value;
+        const { cm } = await this.callWithToken(token, WS.courseModule, { cmid }, options);
+        const value = cm.gradepass === undefined ? undefined : Number(cm.gradepass);
+        this.passGrades.delete(key);
+        if (this.passGrades.size >= 512)
+            this.passGrades.delete(this.passGrades.keys().next().value);
+        this.passGrades.set(key, { value, expires: Date.now() + 60_000 });
+        return value;
+    }
+    async callWithToken(token, wsfunction, params, options) {
         const body = new URLSearchParams([
             ['wstoken', token],
             ['wsfunction', wsfunction],
@@ -242,20 +293,25 @@ export class MoodleClient {
             throw new MoodleRequestError('network', what, this.describe(err, token), { cause: err });
         }
         const contentType = response.headers.get('content-type') ?? '';
-        if (!response.ok || contentType.includes('application/json')) {
-            const text = await response.text().catch(() => '');
+        const disposition = response.headers.get('content-disposition') ?? '';
+        const namedFile = /;\s*filename\*?\s*=/i.test(disposition);
+        if (!response.ok || (!namedFile && contentType.toLowerCase().includes('application/json'))) {
+            const text = response.ok ? await fileErrorPreview(response) : await response.text();
+            if (response.ok && text === undefined)
+                return { url, response };
             let json;
             try {
-                json = JSON.parse(text);
+                json = JSON.parse(text ?? '');
             }
             catch {
                 json = undefined;
             }
+            if (response.ok && !isMoodleException(json))
+                return { url, response };
+            void response.body?.cancel().catch(() => { });
             if (isMoodleException(json))
                 throw this.toError(what, json, token);
-            if (response.ok)
-                return { url, response: new Response(text, response) };
-            throw new MoodleRequestError('http', what, `HTTP ${response.status}: ${scrub(text.slice(0, 300), token)}`, { statusCode: response.status });
+            throw new MoodleRequestError('http', what, `HTTP ${response.status}: ${scrub((text ?? '').slice(0, 300), token)}`, { statusCode: response.status });
         }
         return { url, response };
     }

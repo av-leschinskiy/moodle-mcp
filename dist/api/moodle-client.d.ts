@@ -78,9 +78,13 @@ export declare class MoodleClient {
     private readonly getToken;
     private readonly timeoutMs;
     private readonly retries;
+    private readonly passGrades;
     constructor(config: MoodleClientConfig);
     /** Вызывает функцию веб-сервиса и возвращает разобранный JSON. */
     call<T>(wsfunction: string, params?: MoodleParams, options?: CallOptions): Promise<T>;
+    /** Порог общий для участников. Видимость зависит от текущего токена. */
+    modulePassGrade(cmid: number, options?: CallOptions): Promise<number | undefined>;
+    private callWithToken;
     /**
      * Приводит ссылку на файл к форме, по которой его отдаёт веб-сервис:
      * тот же сайт, `/webservice/pluginfile.php/…`, без токена. Ссылка из

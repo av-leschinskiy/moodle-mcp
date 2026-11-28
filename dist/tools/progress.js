@@ -51,9 +51,7 @@ export const progressTools = {
                     (g.itemnumber ?? 0) === 0 &&
                     !g.outcomeid) {
                     try {
-                        const { cm } = await client.call(WS.courseModule, { cmid: g.cmid }, opts);
-                        if (cm.gradepass !== undefined)
-                            threshold = Number(cm.gradepass);
+                        threshold = await client.modulePassGrade(g.cmid, opts);
                     }
                     catch (error) {
                         if (!(error instanceof MoodleRequestError) || error.kind !== 'moodle')
