@@ -25,6 +25,8 @@ import { VERSION, BASE_COMMIT_SHORT, BUILD_DATE, PACKAGE_NAME } from './version.
 const SERVER_INSTRUCTIONS = [
   'Moodle MCP server for teachers: courses, assignments (mod_assign), student submissions, grading.',
   '',
+  'Use moodle_get_course_contents for course navigation, and moodle_get_assignment or moodle_get_page with the cmid from a link.',
+  'For material edits show moodle_preview_material_edit before confirming moodle_apply_material_edit.',
   'Typical grading flow: moodle_list_courses → moodle_list_assignments(courseId) →',
   'moodle_list_submissions(assignmentId, status=needs_attention) → moodle_get_submission →',
   'moodle_download_file for files. assignmentId is the assignment id field, not the cmid from the URL.',

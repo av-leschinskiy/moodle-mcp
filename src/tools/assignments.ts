@@ -11,7 +11,8 @@ import { describeGradeType, htmlToText, isoTime, parseGrade } from '../utils/for
 import { log } from '../utils/logger.js';
 import { NEEDS_ATTENTION, OPEN, reviewState } from '../utils/review-state.js';
 import type { ReviewState } from '../utils/review-state.js';
-import { assignmentIdSchema, courseIdSchema, userIdSchema } from '../utils/schemas.js';
+import { assignmentIdSchema, cmidSchema, courseIdSchema, userIdSchema } from '../utils/schemas.js';
+import { getActivityModule } from './course.js';
 import { defineTool, reqOpts } from './types.js';
 
 // --- Формы ответов Moodle (только поля, на которые опирается код) ---------
@@ -503,11 +504,84 @@ const REVIEW_STATES_HELP =
   'needs_attention = new_submission, resubmitted, update_unreviewed, student_comment; ' +
   'open = needs_attention plus awaiting_student and rework. teacherCommentAt / ' +
   'studentCommentAt — time of the last comment by a teacher / by the student; ' +
+  'reviewSummary counts all rows before filtering, including waitingForStudent and rows with unavailable comments. ' +
   'commentsUnavailable: true — comments could not be read, review relies on times only.';
 
+export function assignmentSummary(a: Assignment) {
+  return {
+    id: a.id,
+    cmid: a.cmid,
+    name: a.name,
+    url: `${getMoodleClient().siteUrl}/mod/assign/view.php?id=${a.cmid}`,
+    opensAt: isoTime(a.allowsubmissionsfromdate),
+    dueAt: isoTime(a.duedate),
+    cutoffAt: isoTime(a.cutoffdate),
+    gradingDueAt: isoTime(a.gradingduedate),
+  };
+}
+
+function assignmentDetails(a: Assignment, rawPassGrade: unknown) {
+  const pass = Number(rawPassGrade);
+  const passGrade = Number.isFinite(pass) && pass > 0 ? pass : null;
+  return {
+    ...assignmentSummary(a),
+    grading: { ...describeGradeType(a.grade), passGrade: passGrade },
+    submissionTypes: enabledPlugins(a.configs, 'assignsubmission'),
+    feedbackTypes: enabledPlugins(a.configs, 'assignfeedback'),
+    maxAttempts: a.maxattempts === -1 ? null : a.maxattempts,
+    teamSubmission: a.teamsubmission === 1,
+    markingWorkflow: a.markingworkflow === 1,
+    blindMarking: a.blindmarking === 1,
+    description: htmlToText(a.intro),
+    attachments: (a.introattachments ?? []).map((f) => ({
+      name: f.filename,
+      url: cleanFileUrl(f.fileurl),
+    })),
+  };
+}
+
+export async function courseAssignments(courseId: number, opts?: CallOptions) {
+  const response = await getMoodleClient().call<AssignmentsResponse>(
+    WS.assignments,
+    { courseids: [courseId] },
+    opts,
+  );
+  return response.courses.find((c) => c.id === courseId)?.assignments ?? [];
+}
+
+function reviewSummary() {
+  return {
+    needsAttention: 0,
+    waitingForStudent: 0,
+    commentsUnavailable: 0,
+    byReview: {} as Partial<Record<ReviewState, number>>,
+  };
+}
+
+function countReviews(summary: ReturnType<typeof reviewSummary>, rows: SubmissionRow[]) {
+  for (const row of rows) {
+    summary.byReview[row.review] = (summary.byReview[row.review] ?? 0) + 1;
+    if (NEEDS_ATTENTION.includes(row.review)) summary.needsAttention++;
+    else if (OPEN.includes(row.review)) summary.waitingForStudent++;
+    if (row.commentsUnavailable) summary.commentsUnavailable++;
+  }
+}
 const REVIEW_FILTERS = ['needs_attention', 'open'] as const;
 
 export const assignmentsTools = {
+  moodle_get_assignment: defineTool({
+    description:
+      'Assignment details for one activity. Use the id from its browser URL. Returns the assignment id for grading, dates, description and attachments.',
+    annotations: { readOnlyHint: true, idempotentHint: true },
+    inputSchema: z.object({ cmid: cmidSchema }),
+    async execute({ cmid }, signal) {
+      const opts = reqOpts(signal);
+      const cm = await getActivityModule(cmid, 'assign', opts);
+      const assignment = (await courseAssignments(cm.course, opts)).find((a) => a.cmid === cmid);
+      if (!assignment) throw new Error('Assignment is unavailable in this course.');
+      return assignmentDetails(assignment, cm.gradepass);
+    },
+  }),
   moodle_list_assignments: defineTool({
     description:
       'Assignments of a course (Assignment activity, mod_assign): assignment id (needed by the other ' +
@@ -515,17 +589,18 @@ export const assignmentsTools = {
       'from / due / cut-off dates, grading (points with maximum or scale, grade to pass), ' +
       'submission types and assignment description.',
     annotations: { readOnlyHint: true, idempotentHint: true },
-    inputSchema: z.object({ courseId: courseIdSchema }),
+    inputSchema: z.object({
+      courseId: courseIdSchema,
+      brief: z
+        .boolean()
+        .optional()
+        .describe('Only names, ids, URLs and dates. Skips descriptions, files and grade lookups.'),
+    }),
     async execute(args, signal) {
       const opts = reqOpts(signal);
       const client = getMoodleClient();
-      const response = await client.call<AssignmentsResponse>(
-        WS.assignments,
-        { courseids: [args.courseId] },
-        opts,
-      );
-      const assignments = response.courses.find((c) => c.id === args.courseId)?.assignments ?? [];
-
+      const assignments = await courseAssignments(args.courseId, opts);
+      if (args.brief) return { courseId: args.courseId, items: assignments.map(assignmentSummary) };
       // Проходной балл живёт в элементе журнала оценок, а mod_assign_get_assignments
       // его не отдаёт. Берём из модуля курса; не вышло — поле просто null.
       const passGrades = await Promise.all(
@@ -536,8 +611,7 @@ export const assignmentsTools = {
               { cmid: a.cmid },
               opts,
             );
-            const pass = Number(cm.gradepass);
-            return Number.isFinite(pass) && pass > 0 ? pass : null;
+            return cm.gradepass;
           } catch (err) {
             log(
               'warning',
@@ -551,28 +625,7 @@ export const assignmentsTools = {
 
       return {
         courseId: args.courseId,
-        items: assignments.map((a, i) => ({
-          id: a.id,
-          cmid: a.cmid,
-          name: a.name,
-          url: `${client.siteUrl}/mod/assign/view.php?id=${a.cmid}`,
-          opensAt: isoTime(a.allowsubmissionsfromdate),
-          dueAt: isoTime(a.duedate),
-          cutoffAt: isoTime(a.cutoffdate),
-          gradingDueAt: isoTime(a.gradingduedate),
-          grading: { ...describeGradeType(a.grade), passGrade: passGrades[i] ?? null },
-          submissionTypes: enabledPlugins(a.configs, 'assignsubmission'),
-          feedbackTypes: enabledPlugins(a.configs, 'assignfeedback'),
-          maxAttempts: a.maxattempts === -1 ? null : a.maxattempts,
-          teamSubmission: a.teamsubmission === 1,
-          markingWorkflow: a.markingworkflow === 1,
-          blindMarking: a.blindmarking === 1,
-          description: htmlToText(a.intro),
-          attachments: (a.introattachments ?? []).map((f) => ({
-            name: f.filename,
-            url: cleanFileUrl(f.fileurl),
-          })),
-        })),
+        items: assignments.map((a, i) => assignmentDetails(a, passGrades[i])),
       };
     },
   }),
@@ -601,8 +654,11 @@ export const assignmentsTools = {
     }),
     async execute(args, signal) {
       const rows = await collectSubmissionRows(args.assignmentId, undefined, reqOpts(signal));
+      const summary = reviewSummary();
+      countReviews(summary, rows);
       return {
         assignmentId: args.assignmentId,
+        reviewSummary: summary,
         counts: {
           participants: rows.length,
           submitted: rows.filter(ROW_MATCHES.submitted).length,
@@ -637,18 +693,15 @@ export const assignmentsTools = {
     }),
     async execute(args, signal) {
       const opts = reqOpts(signal);
-      const response = await getMoodleClient().call<AssignmentsResponse>(
-        WS.assignments,
-        { courseids: [args.courseId] },
-        opts,
-      );
-      const assignments = response.courses.find((c) => c.id === args.courseId)?.assignments ?? [];
+      const assignments = await courseAssignments(args.courseId, opts);
+      const summary = reviewSummary();
 
       // Задания по очереди: внутри задания комментарии и так идут пачкой, а
       // параллель по заданиям умножила бы нагрузку на сайт.
       const items = [];
       for (const a of assignments) {
         const rows = await collectSubmissionRows(a.id, a.cmid, opts);
+        countReviews(summary, rows);
         for (const r of rows.filter(ROW_MATCHES[args.status])) {
           items.push({
             assignmentId: a.id,
@@ -674,6 +727,7 @@ export const assignmentsTools = {
       return {
         courseId: args.courseId,
         assignments: assignments.length,
+        reviewSummary: summary,
         filter: args.status,
         counts,
         items,

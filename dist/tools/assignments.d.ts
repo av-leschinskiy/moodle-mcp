@@ -4,6 +4,13 @@
  */
 import { z } from 'zod';
 import type { CallOptions } from '../api/moodle-client.js';
+import type { ReviewState } from '../utils/review-state.js';
+interface AssignConfig {
+    plugin: string;
+    subtype: string;
+    name: string;
+    value: string;
+}
 interface MoodleFile {
     filename: string;
     filepath?: string;
@@ -11,6 +18,25 @@ interface MoodleFile {
     fileurl: string;
     mimetype?: string;
     timemodified?: number;
+}
+interface Assignment {
+    id: number;
+    cmid: number;
+    course: number;
+    name: string;
+    duedate: number;
+    allowsubmissionsfromdate: number;
+    cutoffdate: number;
+    gradingduedate: number;
+    grade: number;
+    teamsubmission: number;
+    blindmarking: number;
+    markingworkflow: number;
+    maxattempts: number;
+    attemptreopenmethod?: string;
+    configs: AssignConfig[];
+    intro?: string;
+    introattachments?: MoodleFile[];
 }
 interface SubmissionPlugin {
     type: string;
@@ -85,13 +111,66 @@ export declare function compactComment(c: MoodleComment): {
     createdAt: string | null;
     text: string;
 };
+export declare function assignmentSummary(a: Assignment): {
+    id: number;
+    cmid: number;
+    name: string;
+    url: string;
+    opensAt: string | null;
+    dueAt: string | null;
+    cutoffAt: string | null;
+    gradingDueAt: string | null;
+};
+export declare function courseAssignments(courseId: number, opts?: CallOptions): Promise<Assignment[]>;
 export declare const assignmentsTools: {
+    moodle_get_assignment: import("./types.js").ToolDef<z.ZodObject<{
+        cmid: z.ZodNumber;
+    }, "strip", z.ZodTypeAny, {
+        cmid: number;
+    }, {
+        cmid: number;
+    }>, z.ZodTypeAny, {
+        id: number;
+        cmid: number;
+        name: string;
+        url: string;
+        opensAt: string | null;
+        dueAt: string | null;
+        cutoffAt: string | null;
+        gradingDueAt: string | null;
+        grading: {
+            type: 'points';
+            max: number;
+            passGrade: number | null;
+        } | {
+            type: 'scale';
+            scaleId: number;
+            passGrade: number | null;
+        } | {
+            type: 'none';
+            passGrade: number | null;
+        };
+        submissionTypes: string[];
+        feedbackTypes: string[];
+        maxAttempts: number | null;
+        teamSubmission: boolean;
+        markingWorkflow: boolean;
+        blindMarking: boolean;
+        description: string;
+        attachments: {
+            name: string;
+            url: string;
+        }[];
+    }>;
     moodle_list_assignments: import("./types.js").ToolDef<z.ZodObject<{
         courseId: z.ZodNumber;
+        brief: z.ZodOptional<z.ZodBoolean>;
     }, "strip", z.ZodTypeAny, {
         courseId: number;
+        brief?: boolean | undefined;
     }, {
         courseId: number;
+        brief?: boolean | undefined;
     }>, z.ZodTypeAny, {
         courseId: number;
         items: {
@@ -103,29 +182,6 @@ export declare const assignmentsTools: {
             dueAt: string | null;
             cutoffAt: string | null;
             gradingDueAt: string | null;
-            grading: {
-                type: 'points';
-                max: number;
-                passGrade: number | null;
-            } | {
-                type: 'scale';
-                scaleId: number;
-                passGrade: number | null;
-            } | {
-                type: 'none';
-                passGrade: number | null;
-            };
-            submissionTypes: string[];
-            feedbackTypes: string[];
-            maxAttempts: number | null;
-            teamSubmission: boolean;
-            markingWorkflow: boolean;
-            blindMarking: boolean;
-            description: string;
-            attachments: {
-                name: string;
-                url: string;
-            }[];
         }[];
     }>;
     moodle_list_submissions: import("./types.js").ToolDef<z.ZodObject<{
@@ -139,6 +195,12 @@ export declare const assignmentsTools: {
         status?: "all" | "draft" | "graded" | "needs_attention" | "needs_grading" | "not_submitted" | "open" | "submitted" | undefined;
     }>, z.ZodTypeAny, {
         assignmentId: number;
+        reviewSummary: {
+            needsAttention: number;
+            waitingForStudent: number;
+            commentsUnavailable: number;
+            byReview: Partial<Record<ReviewState, number>>;
+        };
         counts: {
             participants: number;
             submitted: number;
@@ -178,6 +240,12 @@ export declare const assignmentsTools: {
     }>, z.ZodTypeAny, {
         courseId: number;
         assignments: number;
+        reviewSummary: {
+            needsAttention: number;
+            waitingForStudent: number;
+            commentsUnavailable: number;
+            byReview: Partial<Record<ReviewState, number>>;
+        };
         filter: "needs_attention" | "open";
         counts: Partial<Record<"awaiting_student" | "graded" | "new_submission" | "not_submitted" | "resubmitted" | "rework" | "student_comment" | "update_reviewed" | "update_unreviewed", number>>;
         items: {

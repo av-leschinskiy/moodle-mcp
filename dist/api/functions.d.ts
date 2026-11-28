@@ -10,6 +10,9 @@ export declare const WS: {
     readonly userCourses: 'core_enrol_get_users_courses';
     readonly moduleByInstance: 'core_course_get_course_module_by_instance';
     readonly courseModule: 'core_course_get_course_module';
+    readonly contents: 'core_course_get_contents';
+    readonly pages: 'mod_page_get_pages_by_courses';
+    readonly feedbackAnalysis: 'mod_feedback_get_analysis';
     readonly assignments: 'mod_assign_get_assignments';
     readonly listParticipants: 'mod_assign_list_participants';
     readonly participant: 'mod_assign_get_participant';

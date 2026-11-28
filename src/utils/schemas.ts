@@ -11,6 +11,12 @@ export const courseIdSchema = z
   .positive()
   .describe('Course id (from moodle_list_courses or the course/view.php?id=… URL)');
 
+export const cmidSchema = z
+  .number()
+  .int()
+  .positive()
+  .describe('Course module id (id from the activity URL or cmid from moodle_get_course_contents).');
+
 export const assignmentIdSchema = z
   .number()
   .int()

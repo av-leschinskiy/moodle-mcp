@@ -147,6 +147,7 @@ npm run login        # moodle-mcp-login из исходников
 | `MOODLE_TOKEN_FILE` | — | `~/.config/mcp-moodle/token.json` | Where `moodle-mcp-login` saves the token (path is resolved via `homedir()`) |
 | `MOODLE_TOKEN` | — | — | Web service token override (CI / smoke tests) |
 | `MOODLE_TIMEOUT` | — | `30000` | Timeout of a single API request (ms) |
+| `MOODLE_EDITOR_PORT` | — | `9222` | Loopback debugging port of the dedicated, signed-in Chrome for material editing |
 | `MOODLE_CHROME` | — | — | Chrome/Chromium binary for `moodle-mcp-login` (looked up in PATH by default) |
 | `MOODLE_DEBUG` | — | `false` | `1`/`true`/`yes`/`on` enables debug output to stderr and `debug` level in the host log channel |
 

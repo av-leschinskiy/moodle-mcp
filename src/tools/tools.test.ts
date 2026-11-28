@@ -193,7 +193,11 @@ describe('moodle_list_assignments', () => {
 
     const result = await assignmentsTools.moodle_list_assignments.execute({ courseId: 10 });
 
-    expect(result.items[0]?.grading).toEqual({ type: 'scale', scaleId: 4, passGrade: null });
+    expect(result.items[0]).toHaveProperty('grading', {
+      type: 'scale',
+      scaleId: 4,
+      passGrade: null,
+    });
   });
 });
 
@@ -403,6 +407,12 @@ describe('moodle_list_submissions', () => {
 
     expect(result.items[0]).toMatchObject({ review: 'new_submission', commentsUnavailable: true });
     expect(result.items[2]).not.toHaveProperty('commentsUnavailable');
+    const filtered = await assignmentsTools.moodle_list_submissions.execute({
+      assignmentId: 5,
+      status: 'draft',
+    });
+    expect(filtered.items).toEqual([]);
+    expect(filtered.reviewSummary.commentsUnavailable).toBe(2);
   });
 });
 

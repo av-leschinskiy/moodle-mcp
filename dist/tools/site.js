@@ -31,6 +31,8 @@ export const siteTools = {
                 },
                 user: { id: info.userid, username: info.username ?? null, fullname: info.fullname ?? null },
                 server: { package: PACKAGE_NAME, version: VERSION },
+                availableFunctions: Object.values(WS).filter((name) => available.has(name)),
+                permissionScope: 'Service functions are checked for the token. Moodle checks user capabilities in each course or activity when the operation runs.',
                 missingFunctions: Object.values(WS).filter((name) => !available.has(name)),
                 uploadFiles: info.uploadfiles === undefined ? null : info.uploadfiles === 1,
                 maxUploadBytes: info.usermaxuploadfilesize === undefined || info.usermaxuploadfilesize < 0

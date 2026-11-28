@@ -79,6 +79,13 @@ export const envSchema = z.object({
      * Нужен только `moodle-mcp-login`. Без него ищутся по PATH
      * `CHROME_CANDIDATES` из `src/cli/chrome.ts`.
      */
+    MOODLE_EDITOR_PORT: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(65535)
+        .default(9222)
+        .describe('Loopback debugging port of the dedicated, signed-in Chrome for material editing'),
     MOODLE_CHROME: z
         .string()
         .optional()

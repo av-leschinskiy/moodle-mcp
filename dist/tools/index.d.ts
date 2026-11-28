@@ -3,16 +3,126 @@
  * `scripts/tool-docs.mjs`; новый модуль без записи там роняет генератор.
  */
 import { assignmentsTools } from './assignments.js';
+import { courseTools } from './course.js';
+import { comparisonTools } from './comparison.js';
+import { editorTools } from './material-editor.js';
 import { filesTools } from './files.js';
 import { gradingTools } from './grading.js';
 import { siteTools } from './site.js';
 export declare const allTools: {
-    readonly moodle_list_assignments: import("./types.js").ToolDef<import("zod").ZodObject<{
+    readonly moodle_get_course_contents: import("./types.js").ToolDef<import("zod").ZodObject<{
         courseId: import("zod").ZodNumber;
     }, "strip", import("zod").ZodTypeAny, {
         courseId: number;
     }, {
         courseId: number;
+    }>, import("zod").ZodTypeAny, {
+        courseId: number;
+        sections: {
+            id: number;
+            position: number;
+            name: string;
+            visible: boolean | null;
+            activities: {
+                cmid: number;
+                instanceId: number;
+                type: string;
+                name: string;
+                visible: boolean | null;
+                accessibleToCurrentUser: boolean | null;
+                url: string | null;
+            }[];
+        }[];
+    }>;
+    readonly moodle_get_page: import("./types.js").ToolDef<import("zod").ZodObject<{
+        cmid: import("zod").ZodNumber;
+    }, "strip", import("zod").ZodTypeAny, {
+        cmid: number;
+    }, {
+        cmid: number;
+    }>, import("zod").ZodTypeAny, {
+        cmid: number;
+        instanceId: number;
+        name: string;
+        url: string;
+        text: string;
+        links: {
+            label: string;
+            url: string;
+        }[];
+        files: {
+            name: string;
+            path: string;
+            size: number;
+            url: string | null;
+        }[];
+    }>;
+    readonly moodle_get_feedback_summary: import("./types.js").ToolDef<import("zod").ZodObject<{
+        cmid: import("zod").ZodNumber;
+    }, "strip", import("zod").ZodTypeAny, {
+        cmid: number;
+    }, {
+        cmid: number;
+    }>, import("zod").ZodTypeAny, {
+        cmid: number;
+        completedCount: number;
+        questions: {
+            id: number;
+            question: string;
+            choices: {
+                label: string;
+                count: number;
+            }[];
+        }[];
+    }>;
+    readonly moodle_get_assignment: import("./types.js").ToolDef<import("zod").ZodObject<{
+        cmid: import("zod").ZodNumber;
+    }, "strip", import("zod").ZodTypeAny, {
+        cmid: number;
+    }, {
+        cmid: number;
+    }>, import("zod").ZodTypeAny, {
+        id: number;
+        cmid: number;
+        name: string;
+        url: string;
+        opensAt: string | null;
+        dueAt: string | null;
+        cutoffAt: string | null;
+        gradingDueAt: string | null;
+        grading: {
+            type: 'points';
+            max: number;
+            passGrade: number | null;
+        } | {
+            type: 'scale';
+            scaleId: number;
+            passGrade: number | null;
+        } | {
+            type: 'none';
+            passGrade: number | null;
+        };
+        submissionTypes: string[];
+        feedbackTypes: string[];
+        maxAttempts: number | null;
+        teamSubmission: boolean;
+        markingWorkflow: boolean;
+        blindMarking: boolean;
+        description: string;
+        attachments: {
+            name: string;
+            url: string;
+        }[];
+    }>;
+    readonly moodle_list_assignments: import("./types.js").ToolDef<import("zod").ZodObject<{
+        courseId: import("zod").ZodNumber;
+        brief: import("zod").ZodOptional<import("zod").ZodBoolean>;
+    }, "strip", import("zod").ZodTypeAny, {
+        courseId: number;
+        brief?: boolean | undefined;
+    }, {
+        courseId: number;
+        brief?: boolean | undefined;
     }>, import("zod").ZodTypeAny, {
         courseId: number;
         items: {
@@ -24,29 +134,6 @@ export declare const allTools: {
             dueAt: string | null;
             cutoffAt: string | null;
             gradingDueAt: string | null;
-            grading: {
-                type: 'points';
-                max: number;
-                passGrade: number | null;
-            } | {
-                type: 'scale';
-                scaleId: number;
-                passGrade: number | null;
-            } | {
-                type: 'none';
-                passGrade: number | null;
-            };
-            submissionTypes: string[];
-            feedbackTypes: string[];
-            maxAttempts: number | null;
-            teamSubmission: boolean;
-            markingWorkflow: boolean;
-            blindMarking: boolean;
-            description: string;
-            attachments: {
-                name: string;
-                url: string;
-            }[];
         }[];
     }>;
     readonly moodle_list_submissions: import("./types.js").ToolDef<import("zod").ZodObject<{
@@ -60,6 +147,12 @@ export declare const allTools: {
         status?: "all" | "draft" | "graded" | "needs_attention" | "needs_grading" | "not_submitted" | "open" | "submitted" | undefined;
     }>, import("zod").ZodTypeAny, {
         assignmentId: number;
+        reviewSummary: {
+            needsAttention: number;
+            waitingForStudent: number;
+            commentsUnavailable: number;
+            byReview: Partial<Record<import("../utils/review-state.js").ReviewState, number>>;
+        };
         counts: {
             participants: number;
             submitted: number;
@@ -99,6 +192,12 @@ export declare const allTools: {
     }>, import("zod").ZodTypeAny, {
         courseId: number;
         assignments: number;
+        reviewSummary: {
+            needsAttention: number;
+            waitingForStudent: number;
+            commentsUnavailable: number;
+            byReview: Partial<Record<import("../utils/review-state.js").ReviewState, number>>;
+        };
         filter: "needs_attention" | "open";
         counts: Partial<Record<"awaiting_student" | "graded" | "new_submission" | "not_submitted" | "resubmitted" | "rework" | "student_comment" | "update_reviewed" | "update_unreviewed", number>>;
         items: {
@@ -170,19 +269,33 @@ export declare const allTools: {
             text: string;
         }[] | null;
     }>;
-    readonly moodle_download_file: import("./types.js").ToolDef<import("zod").ZodObject<{
-        fileUrl: import("zod").ZodString;
-        destDir: import("zod").ZodEffects<import("zod").ZodString, string, string>;
+    readonly moodle_compare_course_materials: import("./types.js").ToolDef<import("zod").ZodObject<{
+        sourceCourseId: import("zod").ZodNumber;
+        targetCourseId: import("zod").ZodNumber;
+        sourceLabel: import("zod").ZodOptional<import("zod").ZodString>;
     }, "strip", import("zod").ZodTypeAny, {
-        fileUrl: string;
-        destDir: string;
+        sourceCourseId: number;
+        targetCourseId: number;
+        sourceLabel?: string | undefined;
     }, {
-        fileUrl: string;
-        destDir: string;
+        sourceCourseId: number;
+        targetCourseId: number;
+        sourceLabel?: string | undefined;
     }>, import("zod").ZodTypeAny, {
-        path: string;
-        bytes: number;
-        mimeType: string | null;
+        sourceCourseId: number;
+        targetCourseId: number;
+        differences: {
+            section: number;
+            position?: number;
+            field: string;
+            source: unknown;
+            target: unknown;
+        }[];
+        retainedTitles: {
+            section: number;
+            cmid?: number;
+            name: string;
+        }[];
     }>;
     readonly moodle_site_info: import("./types.js").ToolDef<import("zod").ZodObject<{}, "strip", import("zod").ZodTypeAny, {}, {}>, import("zod").ZodTypeAny, {
         site: {
@@ -200,7 +313,9 @@ export declare const allTools: {
             package: string;
             version: string;
         };
-        missingFunctions: ("core_comment_add_comments" | "core_comment_get_comments" | "core_course_get_course_module" | "core_course_get_course_module_by_instance" | "core_enrol_get_users_courses" | "core_webservice_get_site_info" | "mod_assign_get_assignments" | "mod_assign_get_grades" | "mod_assign_get_participant" | "mod_assign_get_submission_status" | "mod_assign_get_submissions" | "mod_assign_list_participants" | "mod_assign_revert_submissions_to_draft" | "mod_assign_save_grade" | "mod_assign_submit_grading_form")[];
+        availableFunctions: ("core_comment_add_comments" | "core_comment_get_comments" | "core_course_get_contents" | "core_course_get_course_module" | "core_course_get_course_module_by_instance" | "core_enrol_get_users_courses" | "core_webservice_get_site_info" | "mod_assign_get_assignments" | "mod_assign_get_grades" | "mod_assign_get_participant" | "mod_assign_get_submission_status" | "mod_assign_get_submissions" | "mod_assign_list_participants" | "mod_assign_revert_submissions_to_draft" | "mod_assign_save_grade" | "mod_assign_submit_grading_form" | "mod_feedback_get_analysis" | "mod_page_get_pages_by_courses")[];
+        permissionScope: string;
+        missingFunctions: ("core_comment_add_comments" | "core_comment_get_comments" | "core_course_get_contents" | "core_course_get_course_module" | "core_course_get_course_module_by_instance" | "core_enrol_get_users_courses" | "core_webservice_get_site_info" | "mod_assign_get_assignments" | "mod_assign_get_grades" | "mod_assign_get_participant" | "mod_assign_get_submission_status" | "mod_assign_get_submissions" | "mod_assign_list_participants" | "mod_assign_revert_submissions_to_draft" | "mod_assign_save_grade" | "mod_assign_submit_grading_form" | "mod_feedback_get_analysis" | "mod_page_get_pages_by_courses")[];
         uploadFiles: boolean | null;
         maxUploadBytes: number | null;
     }>;
@@ -214,6 +329,94 @@ export declare const allTools: {
             endsAt: string | null;
             lastAccessAt: string | null;
         }[];
+    }>;
+    readonly moodle_preview_material_edit: import("./types.js").ToolDef<import("zod").ZodObject<{
+        cmid: import("zod").ZodNumber;
+        field: import("zod").ZodEnum<["page", "introeditor", "introattachments"]>;
+        name: import("zod").ZodOptional<import("zod").ZodString>;
+        html: import("zod").ZodOptional<import("zod").ZodString>;
+        remove: import("zod").ZodOptional<import("zod").ZodArray<import("zod").ZodEffects<import("zod").ZodString, string, string>, "many">>;
+        upload: import("zod").ZodOptional<import("zod").ZodArray<import("zod").ZodObject<{
+            path: import("zod").ZodEffects<import("zod").ZodString, string, string>;
+            name: import("zod").ZodEffects<import("zod").ZodString, string, string>;
+        }, "strip", import("zod").ZodTypeAny, {
+            path: string;
+            name: string;
+        }, {
+            path: string;
+            name: string;
+        }>, "many">>;
+    }, "strip", import("zod").ZodTypeAny, {
+        cmid: number;
+        field: "introattachments" | "introeditor" | "page";
+        name?: string | undefined;
+        html?: string | undefined;
+        remove?: string[] | undefined;
+        upload?: {
+            path: string;
+            name: string;
+        }[] | undefined;
+    }, {
+        cmid: number;
+        field: "introattachments" | "introeditor" | "page";
+        name?: string | undefined;
+        html?: string | undefined;
+        remove?: string[] | undefined;
+        upload?: {
+            path: string;
+            name: string;
+        }[] | undefined;
+    }>, import("zod").ZodTypeAny, {
+        cmid: number;
+        field: "introattachments" | "introeditor" | "page";
+        before: {
+            name: string;
+            html: string | null;
+            files: {
+                name: string;
+                size: string | number | null;
+                modified: number | null;
+                type: string | null;
+            }[];
+        };
+        after: {
+            name: string;
+            html: string | null;
+            files: {
+                name: string;
+                size: string | number | null;
+                modified: number | null;
+                type: string | null;
+            }[];
+        };
+        uploadSha256: {
+            [k: string]: string;
+        };
+        previewId: `${string}-${string}-${string}-${string}-${string}`;
+    }>;
+    readonly moodle_apply_material_edit: import("./types.js").ToolDef<import("zod").ZodObject<{
+        previewId: import("zod").ZodString;
+    }, "strip", import("zod").ZodTypeAny, {
+        previewId: string;
+    }, {
+        previewId: string;
+    }>, import("zod").ZodTypeAny, {
+        cmid: number;
+        saved: boolean;
+    }>;
+    readonly moodle_download_file: import("./types.js").ToolDef<import("zod").ZodObject<{
+        fileUrl: import("zod").ZodString;
+        destDir: import("zod").ZodEffects<import("zod").ZodString, string, string>;
+    }, "strip", import("zod").ZodTypeAny, {
+        fileUrl: string;
+        destDir: string;
+    }, {
+        fileUrl: string;
+        destDir: string;
+    }>, import("zod").ZodTypeAny, {
+        path: string;
+        bytes: number;
+        mimeType: string | null;
     }>;
     readonly moodle_save_grade: import("./types.js").ToolDef<import("zod").ZodObject<{
         assignmentId: import("zod").ZodNumber;
@@ -317,5 +520,5 @@ export declare const allTools: {
         modifiedAt: string | null;
     }>;
 };
-export { assignmentsTools, filesTools, gradingTools, siteTools };
+export { comparisonTools, courseTools, editorTools, assignmentsTools, filesTools, gradingTools, siteTools, };
 //# sourceMappingURL=index.d.ts.map

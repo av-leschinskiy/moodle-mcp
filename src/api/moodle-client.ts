@@ -66,7 +66,7 @@ export class MoodleRequestError extends Error {
  * Коды исключений Moodle, означающие «токен не годится». Остальные коды —
  * обычные ошибки функции: перелогин их не лечит, и советовать его нельзя.
  */
-const AUTH_ERROR_CODES = new Set(['invalidtoken', 'accessexception', 'expiredtoken']);
+const AUTH_ERROR_CODES = new Set(['invalidtoken', 'expiredtoken']);
 
 /**
  * Вычищает токены из строки: параметры `token`/`wstoken`/`privatetoken` в URL
@@ -429,6 +429,22 @@ export class MoodleClient {
   private toError(wsfunction: string, body: MoodleException, token: string): MoodleRequestError {
     const errorcode = body.errorcode;
     const message = scrub(body.message ?? body.exception, token);
+    if (errorcode === 'accessexception') {
+      return new MoodleRequestError(
+        'moodle',
+        wsfunction,
+        message + ' Check whether the token service grants this function and permits access.',
+        { errorcode },
+      );
+    }
+    if (body.exception === 'required_capability_exception' || errorcode === 'nopermissions') {
+      return new MoodleRequestError(
+        'moodle',
+        wsfunction,
+        message + ' Check the capability named by Moodle in the role for this course or activity.',
+        { errorcode },
+      );
+    }
     if (errorcode && AUTH_ERROR_CODES.has(errorcode)) {
       return new MoodleRequestError('auth', wsfunction, `${message} ${LOGIN_HINT}`, { errorcode });
     }

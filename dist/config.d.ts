@@ -49,6 +49,7 @@ export declare const envSchema: z.ZodObject<{
      * Нужен только `moodle-mcp-login`. Без него ищутся по PATH
      * `CHROME_CANDIDATES` из `src/cli/chrome.ts`.
      */
+    MOODLE_EDITOR_PORT: z.ZodDefault<z.ZodNumber>;
     MOODLE_CHROME: z.ZodOptional<z.ZodString>;
     /**
      * Влияет на два канала: порог stderr-вывода и уровень `debug` в
@@ -60,6 +61,7 @@ export declare const envSchema: z.ZodObject<{
     MOODLE_TOKEN_FILE: string;
     MOODLE_TOKEN?: string | undefined;
     MOODLE_TIMEOUT: number;
+    MOODLE_EDITOR_PORT: number;
     MOODLE_CHROME?: string | undefined;
     MOODLE_DEBUG: boolean;
 }, {
@@ -67,6 +69,7 @@ export declare const envSchema: z.ZodObject<{
     MOODLE_TOKEN_FILE?: string | undefined;
     MOODLE_TOKEN?: string | undefined;
     MOODLE_TIMEOUT?: number | undefined;
+    MOODLE_EDITOR_PORT?: number | undefined;
     MOODLE_CHROME?: string | undefined;
     MOODLE_DEBUG?: unknown;
 }>;

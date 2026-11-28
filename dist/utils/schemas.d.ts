@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 export declare const courseIdSchema: z.ZodNumber;
+export declare const cmidSchema: z.ZodNumber;
 export declare const assignmentIdSchema: z.ZodNumber;
 export declare const userIdSchema: z.ZodNumber;
 //# sourceMappingURL=schemas.d.ts.map

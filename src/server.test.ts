@@ -53,6 +53,7 @@ describe('регистрация тулов', () => {
       .map((t) => t.name);
     expect(destructive.sort()).toEqual([
       'moodle_add_submission_comment',
+      'moodle_apply_material_edit',
       'moodle_revert_submission_to_draft',
       'moodle_save_grade',
     ]);
