@@ -4,7 +4,7 @@ import { WS } from '../api/functions.js';
 import { htmlToText, isoTime } from '../utils/format.js';
 import { courseIdSchema, userIdSchema } from '../utils/schemas.js';
 import { defineTool, reqOpts } from './types.js';
-// Moodle помечает результат в таблице журнала, даже если роль не видит числовой порог.
+// Moodle marks grades as passing or failing in the gradebook table even when the user's role cannot see the numeric threshold.
 async function reportedPassStates(courseId, userId, opts) {
     const states = new Map();
     try {

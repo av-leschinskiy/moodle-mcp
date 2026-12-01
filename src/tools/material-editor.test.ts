@@ -24,8 +24,8 @@ it('requires an outstanding preview and consumes it even after an ambiguous writ
   expect(run).toHaveBeenCalledTimes(2);
 });
 
-// Дополнительный интеграционный тест через локальный Chrome: проверяет реальный
-// DOM и multipart. Все страницы, черновики и записи принадлежат подставному HTTP-сайту.
+// This optional integration test uses local Chrome to exercise the DOM and multipart requests.
+// The mock HTTP site serves all pages and handles all drafts and writes.
 it.skipIf(!process.env.MOODLE_TEST_EDITOR_PORT)(
   'previews and applies exactly the reviewed files and text in Chrome',
   async () => {

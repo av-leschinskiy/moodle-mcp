@@ -1,6 +1,6 @@
 /**
- * Тесты слоя MCP: то, что видит хост (регистрация, JSON Schema, annotations,
- * обёртка ответа, маппинг ошибок, вычистка токена).
+ * Tests for host-visible MCP behavior: tool registration, JSON Schema, annotations,
+ * response formatting, error mapping, and token redaction.
  */
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -30,8 +30,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('регистрация тулов', () => {
-  it('хост видит все тулы из allTools, у каждого описание и объектная схема', async () => {
+describe('tool registration', () => {
+  it('lists every tool in allTools with a description and an object input schema', async () => {
     const client = await connect();
     const { tools } = await client.listTools();
 
@@ -44,7 +44,7 @@ describe('регистрация тулов', () => {
     await client.close();
   });
 
-  it('подтверждение хоста — только у записи, видимой студентам', async () => {
+  it('flags only student-visible writes for host confirmation', async () => {
     const client = await connect();
     const { tools } = await client.listTools();
 
@@ -69,8 +69,8 @@ describe('регистрация тулов', () => {
   });
 });
 
-describe('ответы и ошибки', () => {
-  it('объект уезжает и в text, и в structuredContent', async () => {
+describe('responses and errors', () => {
+  it('returns the object in both text and structuredContent', async () => {
     stubMoodle({
       core_webservice_get_site_info: () => ({
         sitename: 'S',
@@ -89,7 +89,7 @@ describe('ответы и ошибки', () => {
     await client.close();
   });
 
-  it('токен из ответа Moodle вычищается и в text, и в structuredContent', async () => {
+  it('redacts the token from the Moodle response in both text and structuredContent', async () => {
     stubMoodle({
       core_webservice_get_site_info: () => ({
         sitename: `S ${FAKE_SITE}/webservice/pluginfile.php/1/a.png?token=${FAKE_TOKEN}`,
@@ -107,7 +107,7 @@ describe('ответы и ошибки', () => {
     await client.close();
   });
 
-  it('исключение Moodle приезжает как isError с kind, wsfunction и errorcode', async () => {
+  it('returns isError, kind, wsfunction, and errorcode for a Moodle exception', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(
@@ -135,7 +135,7 @@ describe('ответы и ошибки', () => {
     await client.close();
   });
 
-  it('невалидный вход отклоняется схемой до вызова API', async () => {
+  it('rejects invalid input during schema validation before calling the API', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const client = await connect();

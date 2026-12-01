@@ -1,6 +1,6 @@
 /**
- * Тулы на подставном Moodle: что уходит в API и во что сворачивается ответ.
- * Все данные синтетические.
+ * Tests tool requests and how tools summarize responses using a stub Moodle API.
+ * All test data is synthetic.
  */
 
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -33,30 +33,30 @@ afterEach(() => {
 });
 
 const SITE_INFO = {
-  sitename: 'Учебный сайт',
+  sitename: 'Learning Site',
   siteurl: FAKE_SITE,
   release: '4.5 (Build: 20240101)',
   version: '2024100700',
   userid: 2,
   username: 'teacher',
-  fullname: 'Тест Преподаватель',
+  fullname: 'Test Teacher',
   functions: [{ name: 'core_webservice_get_site_info' }, { name: 'mod_assign_get_assignments' }],
 };
 
 describe('moodle_site_info', () => {
-  it('кто я, версия и недостающие функции', async () => {
+  it('reports the current user, Moodle version, and missing functions', async () => {
     stubMoodle({ core_webservice_get_site_info: () => SITE_INFO });
 
     const result = await siteTools.moodle_site_info.execute({});
 
-    expect(result.user).toEqual({ id: 2, username: 'teacher', fullname: 'Тест Преподаватель' });
+    expect(result.user).toEqual({ id: 2, username: 'teacher', fullname: 'Test Teacher' });
     expect(result.site.release).toContain('4.5');
     expect(result.missingFunctions).toContain('mod_assign_save_grade');
     expect(result.missingFunctions).not.toContain('mod_assign_get_assignments');
     expect(result.uploadFiles).toBeNull();
   });
 
-  it('говорит, разрешает ли сервис токена загрузку файлов', async () => {
+  it('reports whether the web service associated with the token allows file uploads', async () => {
     stubMoodle({
       core_webservice_get_site_info: () => ({
         ...SITE_INFO,
@@ -70,18 +70,18 @@ describe('moodle_site_info', () => {
 });
 
 describe('moodle_list_courses', () => {
-  it('берёт userid из site_info и сворачивает курсы', async () => {
+  it('uses the userid from site_info and summarizes each course', async () => {
     const calls = stubMoodle({
       core_webservice_get_site_info: () => SITE_INFO,
       core_enrol_get_users_courses: () => [
         {
           id: 10,
           shortname: 'C1',
-          fullname: 'Курс 1',
+          fullname: 'Course 1',
           visible: 1,
           startdate: 1_700_000_000,
           enddate: 0,
-          summary: 'длинно',
+          summary: 'A long course summary',
         },
       ],
     });
@@ -95,7 +95,7 @@ describe('moodle_list_courses', () => {
       {
         id: 10,
         shortname: 'C1',
-        fullname: 'Курс 1',
+        fullname: 'Course 1',
         visible: true,
         startsAt: '2023-11-14T22:13:20.000Z',
         endsAt: null,
@@ -106,7 +106,7 @@ describe('moodle_list_courses', () => {
 });
 
 describe('moodle_list_assignments', () => {
-  it('задания курса с cmid, оцениванием, проходным баллом и текстом', async () => {
+  it('lists course assignments with their cmid, grading settings, passing grade, and description', async () => {
     const calls = stubMoodle({
       mod_assign_get_assignments: () => ({
         courses: [
@@ -117,7 +117,7 @@ describe('moodle_list_assignments', () => {
                 id: 5,
                 cmid: 77,
                 course: 10,
-                name: 'Задание 1',
+                name: 'Assignment 1',
                 duedate: 1_700_000_000,
                 allowsubmissionsfromdate: 0,
                 cutoffdate: 0,
@@ -137,7 +137,7 @@ describe('moodle_list_assignments', () => {
                   { plugin: 'file', subtype: 'assignsubmission', name: 'enabled', value: '0' },
                   { plugin: 'comments', subtype: 'assignfeedback', name: 'enabled', value: '1' },
                 ],
-                intro: '<p>Сделайте <b>отчёт</b></p>',
+                intro: '<p>Write a <b>report</b></p>',
                 introattachments: [],
               },
             ],
@@ -162,11 +162,11 @@ describe('moodle_list_assignments', () => {
       submissionTypes: ['onlinetext'],
       feedbackTypes: ['comments'],
       maxAttempts: null,
-      description: 'Сделайте отчёт',
+      description: 'Write a report',
     });
   });
 
-  it('проходной балл не получен — null, а не падение', async () => {
+  it('returns a null passing grade when the lookup fails', async () => {
     stubMoodle({
       mod_assign_get_assignments: () => ({
         courses: [
@@ -214,7 +214,7 @@ describe('moodle_list_submissions', () => {
       mod_assign_list_participants: () => [
         {
           id: 101,
-          fullname: 'Студент А',
+          fullname: 'Student A',
           email: 'a@example.org',
           submitted: true,
           requiregrading: true,
@@ -223,7 +223,7 @@ describe('moodle_list_submissions', () => {
         },
         {
           id: 102,
-          fullname: 'Студент Б',
+          fullname: 'Student B',
           submitted: true,
           requiregrading: false,
           grantedextension: false,
@@ -231,7 +231,7 @@ describe('moodle_list_submissions', () => {
         },
         {
           id: 103,
-          fullname: 'Студент В',
+          fullname: 'Student C',
           submitted: false,
           requiregrading: false,
           grantedextension: true,
@@ -285,7 +285,7 @@ describe('moodle_list_submissions', () => {
     });
   }
 
-  it('сливает участников, сдачи и оценки; email наружу не уходит', async () => {
+  it('combines participants, submissions, and grades without exposing email addresses', async () => {
     const calls = stubSubmissions();
 
     const result = await assignmentsTools.moodle_list_submissions.execute({
@@ -321,7 +321,7 @@ describe('moodle_list_submissions', () => {
     expect(JSON.stringify(result)).not.toContain('@example.org');
   });
 
-  it('фильтр сужает items, counts остаются по всем', async () => {
+  it('filters items while keeping counts for all participants', async () => {
     stubSubmissions();
 
     const needs = await assignmentsTools.moodle_list_submissions.execute({
@@ -338,10 +338,10 @@ describe('moodle_list_submissions', () => {
     expect(notSubmitted.items.map((i) => i.userId)).toEqual([103]);
   });
 
-  it('состояние разбора: комментарии только у сданных, автор-преподаватель — не сам студент', async () => {
+  it('checks comments only on submitted work and distinguishes teacher comments from student comments', async () => {
     const calls = stubSubmissions({
-      // Сдача 2 (участник 102) оценена раньше, чем изменена, и разобрана
-      // комментарием преподавателя; у сдачи 1 только вопрос самого студента.
+      // A teacher reviewed submission 2 (participant 102) in a comment after it
+      // changed following grading. Submission 1 has only the student's question.
       mod_assign_get_grades: () => ({
         assignments: [
           {
@@ -361,8 +361,8 @@ describe('moodle_list_submissions', () => {
       core_comment_get_comments: (p) => ({
         comments:
           p.itemid === '2'
-            ? [{ id: 9, content: 'ок', timecreated: 1_700_000_300, userid: 2, fullname: 'Тест' }]
-            : [{ id: 8, content: '?', timecreated: 1_699_999_000, userid: 101, fullname: 'А' }],
+            ? [{ id: 9, content: 'ok', timecreated: 1_700_000_300, userid: 2, fullname: 'Test' }]
+            : [{ id: 8, content: '?', timecreated: 1_699_999_000, userid: 101, fullname: 'A' }],
         count: 1,
       }),
     });
@@ -395,7 +395,7 @@ describe('moodle_list_submissions', () => {
     expect(attention.items.map((i) => i.userId)).toEqual([101]);
   });
 
-  it('комментарии недоступны — состояние по временам, строка помечена', async () => {
+  it('uses timestamps to determine review status and flags rows with unavailable comments', async () => {
     stubSubmissions({
       core_comment_get_comments: () => ({
         exception: 'moodle_exception',
@@ -440,7 +440,7 @@ describe('moodle_list_pending_submissions', () => {
   });
   const participant = (id: number) => ({
     id,
-    fullname: `Студент ${id}`,
+    fullname: `Student ${id}`,
     submitted: true,
     requiregrading: false,
     grantedextension: false,
@@ -458,7 +458,7 @@ describe('moodle_list_pending_submissions', () => {
     return stubMoodle({
       mod_assign_get_assignments: () => ({
         courses: [
-          { id: 10, assignments: [assignment(5, 77, 'Первое'), assignment(6, 78, 'Второе')] },
+          { id: 10, assignments: [assignment(5, 77, 'First'), assignment(6, 78, 'Second')] },
         ],
       }),
       mod_assign_list_participants: ({ assignid }) => [
@@ -509,14 +509,14 @@ describe('moodle_list_pending_submissions', () => {
     });
   }
 
-  it('быстрая очередь читает только участников и отбирает requiregrading', async () => {
+  it('builds the fast grading queue from participant records using the requiregrading flag', async () => {
     const calls = stubCourse();
     const result = await assignmentsTools.moodle_list_pending_submissions.execute({
       courseId: 10,
       status: 'needs_grading',
     });
     expect(result.items).toEqual([
-      { assignmentId: 5, assignment: 'Первое', userId: 101, fullname: 'Студент 101' },
+      { assignmentId: 5, assignment: 'First', userId: 101, fullname: 'Student 101' },
     ]);
     expect(result.counts).toEqual({ needs_grading: 1 });
     expect(calls.map((c) => c.wsfunction)).toEqual([
@@ -527,7 +527,7 @@ describe('moodle_list_pending_submissions', () => {
     expect(calls.slice(1).map((c) => c.params.includeenrolments)).toEqual(['0', '0']);
   });
 
-  it('по всем заданиям курса — только требующие действия, cmid из списка заданий', async () => {
+  it('lists only work requiring action across the course using cmids from the assignment list', async () => {
     const calls = stubCourse();
 
     const result = await assignmentsTools.moodle_list_pending_submissions.execute({
@@ -549,7 +549,7 @@ describe('moodle_list_pending_submissions', () => {
     expect(result.items).toEqual([
       expect.objectContaining({
         assignmentId: 5,
-        assignment: 'Первое',
+        assignment: 'First',
         userId: 101,
         review: 'new_submission',
         modifiedAt: '2023-11-14T22:15:00.000Z',
@@ -565,7 +565,7 @@ describe('moodle_list_pending_submissions', () => {
     ).toEqual(['77', '77', '78']);
   });
 
-  it('open добавляет работы на доработке', async () => {
+  it('includes work returned for revision in the open queue', async () => {
     stubCourse();
 
     const result = await assignmentsTools.moodle_list_pending_submissions.execute({
@@ -583,7 +583,7 @@ describe('moodle_list_pending_submissions', () => {
 });
 
 describe('moodle_get_submission', () => {
-  it('текст, файлы без токена, оценка, отзыв и комментарии', async () => {
+  it('returns submission text, token-free file URLs, the grade, feedback, and comments', async () => {
     const calls = stubMoodle({
       mod_assign_get_submission_status: () => ({
         lastattempt: {
@@ -597,7 +597,7 @@ describe('moodle_get_submission', () => {
             plugins: [
               {
                 type: 'onlinetext',
-                editorfields: [{ name: 'onlinetext', text: '<p>Мой ответ</p>', format: 1 }],
+                editorfields: [{ name: 'onlinetext', text: '<p>My answer</p>', format: 1 }],
                 fileareas: [{ area: 'submissions_onlinetext', files: [] }],
               },
               {
@@ -630,31 +630,31 @@ describe('moodle_get_submission', () => {
           plugins: [
             {
               type: 'comments',
-              editorfields: [{ name: 'comments', text: '<p>Хорошо</p>', format: 1 }],
+              editorfields: [{ name: 'comments', text: '<p>Good work</p>', format: 1 }],
             },
           ],
         },
         previousattempts: [{ attemptnumber: 0 }],
       }),
-      mod_assign_get_participant: () => ({ id: 101, fullname: 'Студент А' }),
+      mod_assign_get_participant: () => ({ id: 101, fullname: 'Student A' }),
       core_course_get_course_module_by_instance: () => ({ cm: { id: 77, course: 10 } }),
-      // Две страницы по одному комментарию: читаем, пока не наберём count.
+      // Each page contains one comment. Read until the number retrieved reaches count.
       core_comment_get_comments: (p) => ({
         comments: [
           p.page === '0'
             ? {
                 id: 1,
-                content: '<p>Вопрос</p>',
+                content: '<p>Question</p>',
                 timecreated: 1_700_000_100,
                 userid: 101,
-                fullname: 'Студент А',
+                fullname: 'Student A',
               }
             : {
                 id: 2,
-                content: '<p>Ответ</p>',
+                content: '<p>Answer</p>',
                 timecreated: 1_700_000_200,
                 userid: 2,
-                fullname: 'Тест Преподаватель',
+                fullname: 'Test Teacher',
               },
         ],
         count: 2,
@@ -678,17 +678,17 @@ describe('moodle_get_submission', () => {
       sortdirection: 'DESC',
     });
     expect(result.comments).toEqual([
-      expect.objectContaining({ id: 1, author: 'Студент А', text: 'Вопрос' }),
-      expect.objectContaining({ id: 2, userId: 2, text: 'Ответ' }),
+      expect.objectContaining({ id: 1, author: 'Student A', text: 'Question' }),
+      expect.objectContaining({ id: 2, userId: 2, text: 'Answer' }),
     ]);
     expect(result).toMatchObject({
-      fullname: 'Студент А',
+      fullname: 'Student A',
       status: 'submitted',
       attempt: 1,
       previousAttempts: 1,
-      onlineText: 'Мой ответ',
+      onlineText: 'My answer',
       grade: { value: 75, display: '75,00 / 100,00' },
-      feedback: 'Хорошо',
+      feedback: 'Good work',
       gradingStatus: 'graded',
     });
     expect(result.files).toEqual([
@@ -698,10 +698,10 @@ describe('moodle_get_submission', () => {
     expect(result.files[0]?.url).not.toContain('token=');
   });
 
-  it('нет сдачи — статус new и пустые поля', async () => {
+  it('returns status new and empty fields when there is no submission', async () => {
     stubMoodle({
       mod_assign_get_submission_status: () => ({ lastattempt: { gradingstatus: 'notgraded' } }),
-      mod_assign_get_participant: () => ({ id: 103, fullname: 'Студент В' }),
+      mod_assign_get_participant: () => ({ id: 103, fullname: 'Student C' }),
     });
 
     const result = await assignmentsTools.moodle_get_submission.execute({
@@ -719,7 +719,7 @@ describe('moodle_get_submission', () => {
     });
   });
 
-  it('участник скрыт фильтром таблицы оценивания — имя из списка участников', async () => {
+  it('uses the name from the participant list when the grading table filters out the user', async () => {
     stubMoodle({
       mod_assign_get_submission_status: () => ({ lastattempt: { gradingstatus: 'graded' } }),
       mod_assign_get_participant: () => ({
@@ -728,8 +728,8 @@ describe('moodle_get_submission', () => {
         message: 'This user does not match filters and table preferences!',
       }),
       mod_assign_list_participants: () => [
-        { id: 101, fullname: 'Студент А' },
-        { id: 102, fullname: 'Студент Б' },
+        { id: 101, fullname: 'Student A' },
+        { id: 102, fullname: 'Student B' },
       ],
     });
 
@@ -738,10 +738,10 @@ describe('moodle_get_submission', () => {
       userId: 102,
     });
 
-    expect(result).toMatchObject({ userId: 102, fullname: 'Студент Б', gradingStatus: 'graded' });
+    expect(result).toMatchObject({ userId: 102, fullname: 'Student B', gradingStatus: 'graded' });
   });
 
-  it('прочая ошибка get_participant не глушится', async () => {
+  it('propagates other get_participant errors', async () => {
     stubMoodle({
       mod_assign_get_submission_status: () => ({ lastattempt: { gradingstatus: 'graded' } }),
       mod_assign_get_participant: () => ({
@@ -756,7 +756,7 @@ describe('moodle_get_submission', () => {
     ).rejects.toThrow(/usernotincourse/);
   });
 
-  it('комментарии недоступны — null, сдача читается', async () => {
+  it('returns the submission with null comments when comments are unavailable', async () => {
     stubMoodle({
       mod_assign_get_submission_status: () => ({
         lastattempt: {
@@ -770,7 +770,7 @@ describe('moodle_get_submission', () => {
           },
         },
       }),
-      mod_assign_get_participant: () => ({ id: 101, fullname: 'Студент А' }),
+      mod_assign_get_participant: () => ({ id: 101, fullname: 'Student A' }),
       core_course_get_course_module_by_instance: () => ({ cm: { id: 77, course: 10 } }),
     });
 
@@ -794,15 +794,15 @@ describe('moodle_download_file', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it('пишет файл в destDir и не затирает существующий', async () => {
+  it('writes the file to destDir without overwriting an existing file', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(
         async () =>
-          new Response('содержимое', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }),
+          new Response('file contents', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }),
       ),
     );
-    await writeFile(join(dir, 'ответ.txt'), 'старое');
+    await writeFile(join(dir, 'ответ.txt'), 'old contents');
 
     const result = await filesTools.moodle_download_file.execute({
       fileUrl: `${FAKE_SITE}/webservice/pluginfile.php/1/assignsubmission_file/submission_files/1/%D0%BE%D1%82%D0%B2%D0%B5%D1%82.txt`,
@@ -810,16 +810,16 @@ describe('moodle_download_file', () => {
     });
 
     expect(result.path).toBe(join(dir, 'ответ (1).txt'));
-    expect(await readFile(result.path, 'utf8')).toBe('содержимое');
-    expect(await readFile(join(dir, 'ответ.txt'), 'utf8')).toBe('старое');
+    expect(await readFile(result.path, 'utf8')).toBe('file contents');
+    expect(await readFile(join(dir, 'ответ.txt'), 'utf8')).toBe('old contents');
     expect(result.mimeType).toBe('text/plain');
   });
 
-  it('имя файла не выводит за пределы каталога', () => {
+  it('keeps the filename within the destination directory', () => {
     expect(safeFileName(new URL('https://x/pluginfile.php/1/..%2F..%2Fetc%2Fpasswd'))).toBe(
       '.._.._etc_passwd',
     );
-    // URL сам схлопывает `..`: остаётся пустой сегмент.
+    // URL resolves `..` itself, leaving an empty final segment.
     expect(safeFileName(new URL('https://x/pluginfile.php/1/..'))).toBe('file');
     expect(safeFileName(new URL('https://x/pluginfile.php/1/'))).toBe('file');
   });
@@ -842,7 +842,7 @@ describe('moodle_save_grade', () => {
           plugins: [
             {
               type: 'comments',
-              editorfields: [{ name: 'comments', text: '<p>Прежний отзыв</p>', format: 1 }],
+              editorfields: [{ name: 'comments', text: '<p>Previous feedback</p>', format: 1 }],
             },
           ],
         },
@@ -851,7 +851,7 @@ describe('moodle_save_grade', () => {
     });
   }
 
-  it('шлёт оценку и отзыв в plugindata, plain → HTML', async () => {
+  it('sends the grade and includes feedback converted from plain text to HTML in plugindata', async () => {
     const calls = stubGrading();
 
     const result = await gradingTools.moodle_save_grade.execute({
@@ -859,7 +859,7 @@ describe('moodle_save_grade', () => {
       userId: 101,
       expectedState: await reviewedState(),
       grade: 80,
-      feedback: 'Хорошо <ок>\n\nЕщё абзац',
+      feedback: 'Good work <ok>\n\nAnother paragraph',
       feedbackFormat: 'plain',
       attemptNumber: -1,
       addAttempt: false,
@@ -875,21 +875,21 @@ describe('moodle_save_grade', () => {
       addattempt: '0',
       workflowstate: '',
       applytoall: '1',
-      'plugindata[assignfeedbackcomments_editor][text]': '<p>Хорошо &lt;ок&gt;</p><p>Ещё абзац</p>',
+      'plugindata[assignfeedbackcomments_editor][text]': '<p>Good work &lt;ok&gt;</p><p>Another paragraph</p>',
       'plugindata[assignfeedbackcomments_editor][format]': '1',
     });
     expect(result).toMatchObject({ saved: true, grade: 80 });
   });
 
-  it('без отзыва или с пустым отзывом схема не пропускает вызов', () => {
+  it('rejects missing or blank feedback during schema validation', () => {
     const schema = gradingTools.moodle_save_grade.inputSchema;
     const base = { assignmentId: 5, userId: 101, grade: 50, expectedState: sampleState };
     expect(schema.safeParse(base).success).toBe(false);
     expect(schema.safeParse({ ...base, feedback: '  ' }).success).toBe(false);
-    expect(schema.safeParse({ ...base, feedback: 'Хорошо' }).success).toBe(true);
+    expect(schema.safeParse({ ...base, feedback: 'Good work' }).success).toBe(true);
   });
 
-  it('оценка выше максимума не уходит в Moodle', async () => {
+  it('rejects a grade above the maximum before sending it to Moodle', async () => {
     const calls = stubGrading();
 
     await expect(
@@ -908,14 +908,14 @@ describe('moodle_save_grade', () => {
     expect(calls.some((c) => c.wsfunction === 'mod_assign_save_grade')).toBe(false);
   });
 
-  it('validateGrade: шкала — целое от 1, без оценки — отказ', () => {
+  it('validateGrade requires one-based integer scale grades and rejects grades for ungraded assignments', () => {
     expect(() => validateGrade(-3, 2)).not.toThrow();
     expect(() => validateGrade(-3, 1.5)).toThrow(/scale/);
     expect(() => validateGrade(0, 1)).toThrow(/has no grade/);
   });
 });
 
-describe('moodle_save_grade с картинками', () => {
+describe('moodle_save_grade with images', () => {
   const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
   const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 5, 6, 7]);
   const DRAFT = 424242;
@@ -941,7 +941,7 @@ describe('moodle_save_grade с картинками', () => {
     applyToAll: true,
   };
 
-  /** Загрузка отвечает как upload.php: запись файла с itemid черновика. */
+  /** Mimics upload.php by returning a file record with the draft itemid. */
   function storeUpload(_p: Record<string, string>, call: { file?: { name: string } }) {
     return [
       {
@@ -976,7 +976,7 @@ describe('moodle_save_grade с картинками', () => {
                 {
                   name: 'comments',
                   format: 1,
-                  text: `<p>Смотри</p><img src="${FAKE_SITE}/webservice/pluginfile.php/9/assignfeedback_comments/feedback/3/shot-1.png"><p><img src="${FAKE_SITE}/webservice/pluginfile.php/9/assignfeedback_comments/feedback/3/shot-2.jpg"></p>`,
+                  text: `<p>See below</p><img src="${FAKE_SITE}/webservice/pluginfile.php/9/assignfeedback_comments/feedback/3/shot-1.png"><p><img src="${FAKE_SITE}/webservice/pluginfile.php/9/assignfeedback_comments/feedback/3/shot-2.jpg"></p>`,
                 },
               ],
             },
@@ -995,17 +995,17 @@ describe('moodle_save_grade с картинками', () => {
     return new URLSearchParams(JSON.parse(submit!.params.jsonformdata!) as string);
   }
 
-  it('грузит картинки в один черновик и шлёт его itemid в форме оценки', async () => {
+  it('uploads images to a single draft area and sends its itemid in the grading form', async () => {
     const calls = stubImages();
 
     const result = await gradingTools.moodle_save_grade.execute({
       ...base,
       expectedState: await reviewedState(),
-      feedback: '<p>Смотри</p><img src="@@PLUGINFILE@@/shot-1.png">',
+      feedback: '<p>See below</p><img src="@@PLUGINFILE@@/shot-1.png">',
       feedbackFormat: 'html',
       images: [
         { path: join(dir, 'shot-1.png') },
-        { path: join(dir, 'shot-2.jpg'), alt: 'Форма "до"' },
+        { path: join(dir, 'shot-2.jpg'), alt: 'Form "before"' },
       ],
     });
 
@@ -1017,7 +1017,7 @@ describe('moodle_save_grade с картинками', () => {
       expect(u.tokenInBody).toBe(true);
       expect(u.params).toMatchObject({ filearea: 'draft', filepath: '/' });
     }
-    // Первый файл открывает черновик, второй ложится в тот же.
+    // The first upload creates the draft area. The second upload reuses it.
     expect(uploads.map((u) => u.params.itemid)).toEqual(['0', String(DRAFT)]);
     expect(uploads.map((u) => [u.file?.name, u.file?.type])).toEqual([
       ['shot-1.png', 'image/png'],
@@ -1029,8 +1029,8 @@ describe('moodle_save_grade с картинками', () => {
     expect(form.get('assignfeedbackcomments_editor[itemid]')).toBe(String(DRAFT));
     expect(form.get('assignfeedbackcomments_editor[format]')).toBe('1');
     expect(form.get('assignfeedbackcomments_editor[text]')).toBe(
-      '<p>Смотри</p><img src="@@PLUGINFILE@@/shot-1.png">' +
-        '<p><img src="@@PLUGINFILE@@/shot-2.jpg" alt="Форма &quot;до&quot;"></p>',
+      '<p>See below</p><img src="@@PLUGINFILE@@/shot-1.png">' +
+        '<p><img src="@@PLUGINFILE@@/shot-2.jpg" alt="Form &quot;before&quot;"></p>',
     );
     expect(Object.fromEntries(form)).toMatchObject({
       grade: '80',
@@ -1039,14 +1039,14 @@ describe('moodle_save_grade с картинками', () => {
       applytoall: '1',
       sendstudentnotifications: '1',
     });
-    // Имена в @@PLUGINFILE@@ — ровно имена загруженных файлов.
+    // Each @@PLUGINFILE@@ reference must exactly match the uploaded filename.
     const referenced = [
       ...form.get('assignfeedbackcomments_editor[text]')!.matchAll(/@@PLUGINFILE@@\/([^"]+)/g),
     ].map((m) => m[1]);
     expect(referenced).toEqual(uploads.map((u) => u.file?.name));
 
     expect(calls.some((c) => c.wsfunction === 'mod_assign_save_grade')).toBe(false);
-    // Загрузка — после проверки оценки, запись — после загрузки.
+    // The tool validates the grade before uploading and saves it after all uploads finish.
     const order = calls.map((c) => c.wsfunction);
     expect(order.indexOf('mod_assign_submit_grading_form')).toBeGreaterThan(
       order.lastIndexOf(UPLOAD),
@@ -1057,7 +1057,7 @@ describe('moodle_save_grade с картинками', () => {
     ]);
   });
 
-  it('ошибка загрузки: оценка не сохраняется, токен не попадает в текст ошибки', async () => {
+  it('leaves the grade unsaved and omits the token from the error message when an upload fails', async () => {
     const calls = stubImages({
       [UPLOAD]: () => ({
         error: `Upload failed for token ${FAKE_TOKEN}`,
@@ -1068,7 +1068,7 @@ describe('moodle_save_grade с картинками', () => {
     const err = await gradingTools.moodle_save_grade
       .execute({
         ...base,
-        feedback: 'См. снимок',
+        feedback: 'See the screenshot',
         feedbackFormat: 'plain',
         images: [{ path: join(dir, 'shot-1.png') }],
       })
@@ -1084,7 +1084,7 @@ describe('moodle_save_grade с картинками', () => {
     expect(calls.some((c) => c.wsfunction === 'mod_assign_save_grade')).toBe(false);
   });
 
-  it('отказ по файлу и переименование файла сайтом — оценка не сохраняется', async () => {
+  it('leaves the grade unsaved when the site rejects or renames a file', async () => {
     for (const reply of [
       () => [{ filename: 'shot-1.png', errortype: 'fileoversized', error: 'File too big' }],
       () => [{ filename: 'shot_1.png', itemid: DRAFT, filearea: 'draft' }],
@@ -1102,7 +1102,7 @@ describe('moodle_save_grade с картинками', () => {
     }
   });
 
-  it('сервис без загрузки файлов: отказ до первого файла', async () => {
+  it('fails before the first upload when the service disables file uploads', async () => {
     const calls = stubImages({
       core_webservice_get_site_info: () => ({ ...SITE_INFO, uploadfiles: 0 }),
     });
@@ -1117,7 +1117,7 @@ describe('moodle_save_grade с картинками', () => {
     expect(calls.some((c) => c.wsfunction === UPLOAD)).toBe(false);
   });
 
-  it('предупреждение формы оценки — ошибка тула', async () => {
+  it('treats a grading form warning as a tool error', async () => {
     stubImages({
       mod_assign_submit_grading_form: () => [
         { warningcode: 'couldnotsavegrade', message: 'Form validation failed.' },
@@ -1134,7 +1134,7 @@ describe('moodle_save_grade с картинками', () => {
     ).rejects.toThrow(/Form validation failed/);
   });
 
-  it('локальные проверки — до любого запроса в Moodle', async () => {
+  it('validates local inputs before making any request to Moodle', async () => {
     await writeFile(join(dir, 'fake.png'), 'not a png');
     await writeFile(join(dir, 'big.png'), new Uint8Array(MAX_FEEDBACK_IMAGE_BYTES + 1));
     await writeFile(join(dir, 'снимок.png'), PNG);
@@ -1165,7 +1165,7 @@ describe('moodle_save_grade с картинками', () => {
     }
   });
 
-  it('схема: только абсолютные пути и не больше пяти картинок', () => {
+  it('requires absolute image paths and allows at most five images in the schema', () => {
     const schema = gradingTools.moodle_save_grade.inputSchema;
     const ok = { assignmentId: 5, userId: 101, grade: 50, feedback: 'x' };
     expect(schema.safeParse({ ...ok, images: [{ path: 'shot.png' }] }).success).toBe(false);
@@ -1173,10 +1173,10 @@ describe('moodle_save_grade с картинками', () => {
     expect(schema.safeParse({ ...ok, images: six }).success).toBe(false);
   });
 
-  it('composeFeedback: markdown дописывает картинку, plain — всегда в конец', () => {
+  it('composeFeedback appends unreferenced images to Markdown and all images to plain text', () => {
     const img = [{ name: 'a.png', alt: 'x [1]' }];
-    expect(composeFeedback('Текст', 'markdown', img)).toEqual({
-      text: 'Текст\n\n![x 1](@@PLUGINFILE@@/a.png)',
+    expect(composeFeedback('Text', 'markdown', img)).toEqual({
+      text: 'Text\n\n![x 1](@@PLUGINFILE@@/a.png)',
       format: 4,
     });
     expect(composeFeedback('![](@@PLUGINFILE@@/a.png)', 'markdown', img).text).toBe(
@@ -1204,17 +1204,17 @@ function submissionStatus(status: string) {
 }
 
 describe('moodle_add_submission_comment', () => {
-  it('пишет комментарий в область сдачи и возвращает его', async () => {
+  it('adds a comment to the submission comment area and returns it', async () => {
     const calls = stubMoodle({
       mod_assign_get_submission_status: submissionStatus('submitted'),
       core_course_get_course_module_by_instance: () => ({ cm: { id: 77, course: 10 } }),
       core_comment_add_comments: () => [
         {
           id: 5,
-          content: '<p>Поправьте тесты</p>',
+          content: '<p>Please fix the tests</p>',
           timecreated: 1_700_000_300,
           userid: 2,
-          fullname: 'Тест Преподаватель',
+          fullname: 'Test Teacher',
         },
       ],
     });
@@ -1222,7 +1222,7 @@ describe('moodle_add_submission_comment', () => {
     const result = await gradingTools.moodle_add_submission_comment.execute({
       assignmentId: 5,
       userId: 101,
-      text: 'Поправьте тесты',
+      text: 'Please fix the tests',
     });
 
     const add = calls.find((c) => c.wsfunction === 'core_comment_add_comments');
@@ -1232,12 +1232,12 @@ describe('moodle_add_submission_comment', () => {
       'comments[0][component]': 'assignsubmission_comments',
       'comments[0][area]': 'submission_comments',
       'comments[0][itemid]': '9',
-      'comments[0][content]': 'Поправьте тесты',
+      'comments[0][content]': 'Please fix the tests',
     });
-    expect(result).toMatchObject({ added: true, comment: { id: 5, text: 'Поправьте тесты' } });
+    expect(result).toMatchObject({ added: true, comment: { id: 5, text: 'Please fix the tests' } });
   });
 
-  it('нет сдачи — отказ без записи', async () => {
+  it('fails without adding a comment when there is no submission', async () => {
     const calls = stubMoodle({
       mod_assign_get_submission_status: () => ({ lastattempt: {} }),
     });
@@ -1254,7 +1254,7 @@ describe('moodle_add_submission_comment', () => {
 });
 
 describe('moodle_revert_submission_to_draft', () => {
-  it('возвращает сданную работу в черновик и читает статус обратно', async () => {
+  it('reverts submitted work to draft and reads back the status', async () => {
     let status = 'submitted';
     const calls = stubMoodle({
       mod_assign_get_submission_status: () => submissionStatus(status)(),
@@ -1279,7 +1279,7 @@ describe('moodle_revert_submission_to_draft', () => {
     expect(result).toMatchObject({ reverted: true, status: 'draft' });
   });
 
-  it('не сдано — отказ без записи', async () => {
+  it('fails without writing when the work has not been submitted', async () => {
     const calls = stubMoodle({ mod_assign_get_submission_status: submissionStatus('draft') });
 
     await expect(
@@ -1290,7 +1290,7 @@ describe('moodle_revert_submission_to_draft', () => {
     );
   });
 
-  it('предупреждение Moodle — ошибка', async () => {
+  it('treats a Moodle warning as an error', async () => {
     stubMoodle({
       mod_assign_get_submission_status: submissionStatus('submitted'),
       mod_assign_get_participant: () => ({

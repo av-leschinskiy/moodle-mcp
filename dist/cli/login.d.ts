@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 /**
- * `moodle-mcp-login` — получение токена веб-сервиса Moodle через вход в браузере.
+ * `moodle-mcp-login` obtains a Moodle web service token through a browser login.
  *
- * Что делает:
- *   1. Запускает Chrome с окном и отдельным профилем (`CHROME_PROFILE_DIR`),
- *      порт отладки выбирает сам Chrome (`--remote-debugging-port=0`).
- *   2. Открывает `<site>/admin/tool/mobile/launch.php` с новым passport.
- *   3. Ждёт, пока пользователь войдёт, — капчу и пароль вводит человек.
- *   4. Перехватывает редирект `moodlemobile://token=…`, проверяет подпись.
- *   5. Проверяет токен вызовом API и пишет файл токена (0600).
+ *   1. Opens a Chrome window with a dedicated profile (`CHROME_PROFILE_DIR`).
+ *      Chrome chooses its own debugging port (`--remote-debugging-port=0`).
+ *   2. Opens `<site>/admin/tool/mobile/launch.php` with a fresh passport.
+ *   3. Waits for the user to enter their password and complete any CAPTCHA.
+ *   4. Captures the `moodlemobile://token=…` redirect and verifies the signature.
+ *   5. Validates the token with an API call and writes it to a file with mode 0600.
  *
- * Токен не печатается ни при каком исходе — только «вошёл как <имя> на <сайт>».
+ * The token is never printed. On success, the command reports “Logged in as <name> on <site>”.
  *
- * Логика разнесена по `auth/launch.ts` (протокол) и `cli/chrome.ts` (браузер):
- * `main()` здесь исполняется на импорте, а тестируемые части живут отдельно.
+ * `main()` runs when this module is imported. The protocol logic in `auth/launch.ts`
+ * and the browser logic in `cli/chrome.ts` can be tested independently.
  */
 export {};
 //# sourceMappingURL=login.d.ts.map

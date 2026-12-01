@@ -23,7 +23,7 @@ afterEach(async () => {
 });
 
 describe('token-store', () => {
-  it('пишет файл 0600 в формате {site, token, privatetoken} и читает обратно', async () => {
+  it('writes {site, token, privatetoken} to a file with mode 0600 and reads it back', async () => {
     await writeToken(file, { site: 'https://moodle.example.org', token: 't1', privatetoken: 'p1' });
 
     expect((await stat(file)).mode & 0o777).toBe(0o600);
@@ -35,11 +35,11 @@ describe('token-store', () => {
     expect(await readToken(file)).toMatchObject({ token: 't1' });
   });
 
-  it('нет файла — null', async () => {
+  it('returns null when the file is missing', async () => {
     expect(await readToken(file)).toBeNull();
   });
 
-  it('битый файл — ошибка с подсказкой и без содержимого файла', async () => {
+  it('reports a malformed file with a login hint and omits the file contents', async () => {
     await writeToken(file, { site: 'https://moodle.example.org', token: 't1' });
     await writeFile(file, '{"site":"x","token":"leaky-secret-value"');
 
@@ -50,23 +50,23 @@ describe('token-store', () => {
 });
 
 describe('getToken', () => {
-  it('берёт токен из файла, если сайт совпал (слэш на конце не мешает)', async () => {
+  it('uses the token from the file when the site matches, ignoring a trailing slash', async () => {
     await writeToken(file, { site: 'https://moodle.example.org/', token: 'from-file' });
     expect(await getToken()).toBe('from-file');
   });
 
-  it('сайт в файле не совпал с MOODLE_URL — просит перелогиниться', async () => {
+  it('prompts the user to log in again when the site in the file differs from MOODLE_URL', async () => {
     await writeToken(file, { site: 'https://other.example.org', token: 'from-file' });
     const err = (await getToken().catch((e: unknown) => e)) as Error;
     expect(err.message).toMatch(/other\.example\.org.*moodle-mcp-login/s);
     expect(err.message).not.toContain('from-file');
   });
 
-  it('нет файла — просит залогиниться', async () => {
+  it('prompts the user to log in when the file is missing', async () => {
     await expect(getToken()).rejects.toThrow(/moodle-mcp-login/);
   });
 
-  it('MOODLE_TOKEN перекрывает файл', async () => {
+  it('gives MOODLE_TOKEN precedence over the token file', async () => {
     process.env.MOODLE_TOKEN = 'from-env';
     resetConfig();
     expect(await getToken()).toBe('from-env');

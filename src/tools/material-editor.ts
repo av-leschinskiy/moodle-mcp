@@ -241,7 +241,8 @@ async function runEdit(edit: Edit, expected: string | undefined, signal?: AbortS
       .sort();
     if (JSON.stringify(after.files.map((f) => f.name).sort()) !== JSON.stringify(wantedNames))
       throw new Error('Draft file list differs from the requested change.');
-    // Время создания нового чернового файла зависит от вызова, содержимое привязано к SHA-256.
+    // Each upload creates a new draft file, so its timestamp can vary between calls.
+    // The SHA-256 hash identifies the file contents.
     for (const f of after.files) if (uploads.has(f.name)) f.modified = null;
     const preview = {
       cmid: edit.cmid,

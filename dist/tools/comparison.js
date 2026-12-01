@@ -3,8 +3,8 @@ import { courseIdSchema } from '../utils/schemas.js';
 import { assignmentSummary, courseAssignments } from './assignments.js';
 import { courseContents, coursePages } from './course.js';
 import { defineTool, reqOpts } from './types.js';
-// Содержимое mod_page ссылается на ревизию, а contentfiles того же файла — на 0.
-// Контекст и путь сохраняем: ссылка на файл другого курса должна попасть в отчёт.
+// Links in mod_page content use the revision number, while contentfiles uses 0 for the same file.
+// Keep the context and path so the report flags links to files in other courses.
 function pageFileIdentity(url) {
     return (url.origin +
         url.pathname

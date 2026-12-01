@@ -1,6 +1,6 @@
 /**
- * Задания (mod_assign): список заданий курса, сдачи участников, одна сдача
- * целиком.
+ * Assignments (mod_assign): list course assignments, list participant submissions,
+ * and retrieve a single submission in full.
  */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -12,14 +12,14 @@ import { NEEDS_ATTENTION, OPEN, reviewState } from '../utils/review-state.js';
 import { assignmentIdSchema, cmidSchema, courseIdSchema, userIdSchema } from '../utils/schemas.js';
 import { getActivityModule } from './course.js';
 import { defineTool, reqOpts } from './types.js';
-// --- Общие помощники -----------------------------------------------------
-/** Включённые типы сдачи: `onlinetext`, `file`, … (configs `<plugin>/enabled = 1`). */
+// --- Shared helpers -------------------------------------------------------
+/** Enabled plugin types, such as `onlinetext` and `file`, have `<plugin>/enabled = 1` in configs. */
 function enabledPlugins(configs, subtype) {
     return configs
         .filter((c) => c.subtype === subtype && c.name === 'enabled' && c.value === '1')
         .map((c) => c.plugin);
 }
-/** Ссылка на файл без токена: Moodle её не добавляет, но подстраховываемся. */
+/** Moodle normally omits tokens from file URLs. Strip any token parameters as a precaution. */
 function cleanFileUrl(fileUrl) {
     try {
         const url = new URL(fileUrl);
@@ -50,7 +50,7 @@ export function editorText(plugins, type) {
     const text = htmlToText(field.text);
     return text === '' ? null : text;
 }
-/** Последняя попытка по каждому пользователю. */
+/** Select the latest attempt for each user. */
 function latestByUser(items) {
     const map = new Map();
     for (const item of items) {
@@ -107,10 +107,10 @@ function listParticipants(assignmentId, options) {
     return getMoodleClient().call(WS.listParticipants, { assignid: assignmentId, groupid: 0, filter: '', includeenrolments: false }, options);
 }
 /**
- * Имя участника задания. mod_assign_get_participant учитывает фильтр и настройки
- * таблицы оценивания, которые преподаватель выставил в браузере (тот же
- * пользователь, что у токена): отфильтрованный участник даёт `userisfilteredout`.
- * mod_assign_list_participants этих настроек не читает — из него имя и берётся.
+ * Look up an assignment participant's name. mod_assign_get_participant applies
+ * the grading table settings the teacher using this token selected in the browser.
+ * If a filter excludes the participant, Moodle returns `userisfilteredout`.
+ * In that case, look up the name with mod_assign_list_participants, which ignores those settings.
  */
 async function participantName(assignmentId, userId, options) {
     const client = getMoodleClient();
@@ -128,7 +128,7 @@ async function participantName(assignmentId, userId, options) {
         return p.fullname;
     }
 }
-/** Модуль курса (cmid) задания: в его контексте живут комментарии к сдачам. */
+/** The assignment's course module ID (cmid) identifies the context for submission comments. */
 async function assignmentCmid(assignmentId, options) {
     const { cm } = await getMoodleClient().call(WS.moduleByInstance, { module: 'assign', instance: assignmentId }, options);
     return cm.id;
@@ -143,8 +143,8 @@ function commentArea(cmid, submissionId) {
     };
 }
 /**
- * Где живут комментарии к сдаче: контекст модуля курса (cmid) и сама сдача
- * (id записи сдачи, у групповой — сдачи группы).
+ * Locate submission comments using the course module context (cmid) and the
+ * submission record ID. For a group submission, use the group's submission record ID.
  */
 export async function submissionCommentArea(assignmentId, submissionId, options) {
     return commentArea(await assignmentCmid(assignmentId, options), submissionId);
@@ -158,7 +158,7 @@ export function compactComment(c) {
         text: htmlToText(c.content),
     };
 }
-/** Предохранитель от бесконечного листания, если Moodle не отдал count. */
+/** Cap pagination in case Moodle omits count. */
 const MAX_COMMENT_PAGES = 20;
 export async function fetchComments(cmid, submissionId, options) {
     const area = commentArea(cmid, submissionId);
@@ -196,9 +196,9 @@ export async function fetchComments(cmid, submissionId, options) {
         complete,
     };
 }
-/** Сколько запросов комментариев идёт к сайту одновременно. */
+/** Maximum number of concurrent comment requests to the site. */
 const COMMENT_CONCURRENCY = 8;
-/** `fn` по всем элементам, не больше `limit` вызовов одновременно; порядок сохраняется. */
+/** Apply `fn` to every item with at most `limit` concurrent calls, preserving input order. */
 async function mapLimit(items, limit, fn) {
     const results = new Array(items.length);
     let next = 0;
@@ -211,7 +211,7 @@ async function mapLimit(items, limit, fn) {
     await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
     return results;
 }
-// Ограничиваем объём одного ответа: сдачи могут содержать длинные тексты.
+// Limit the size of each response because submissions can contain long passages of text.
 const QUEUE_BATCH_SIZE = 8;
 async function assignmentRecords(assignmentids, options) {
     const client = getMoodleClient();
@@ -222,12 +222,13 @@ async function assignmentRecords(assignmentids, options) {
     return { submissions, grades };
 }
 /**
- * Участники задания со сдачей, оценкой и состоянием разбора. Комментарии
- * запрашиваются только у тех, у кого есть запись сдачи: без неё их нет, а
- * состояние «не сдана» от них не зависит.
+ * Collect each assignment participant's submission, grade, and review state.
+ * Fetch comments only for participants with an existing submission to review.
+ * Without a submission record there are no comments, and `not_submitted` does
+ * not depend on comment history.
  *
- * `cmid` передаёт тот, кто его уже знает (сводка по курсу), иначе он берётся
- * одним запросом на задание.
+ * Callers such as the course summary pass `cmid` when they already have it.
+ * Otherwise, one request per assignment retrieves it when needed.
  */
 async function collectSubmissionRows(assignmentId, cmid, options, records) {
     const [participants, { submissions, grades }] = await Promise.all([
@@ -240,8 +241,8 @@ async function collectSubmissionRows(assignmentId, cmid, options, records) {
         const status = subByUser.get(p.id)?.status;
         return status !== undefined && status !== 'new';
     });
-    // Комментарии к сдаче — отдельный плагин: нет его или упал запрос — состояние
-    // считается по временам сдачи и оценки, а строка помечается.
+    // A separate plugin provides submission comments. If the plugin is unavailable
+    // or the request fails, flag the row and use submission and grade timestamps to determine its review state.
     let resolvedCmid = cmid;
     if (resolvedCmid === undefined && withComments.length > 0) {
         try {
@@ -271,8 +272,8 @@ async function collectSubmissionRows(assignmentId, cmid, options, records) {
         const grade = gradeByUser.get(p.id);
         const gradeValue = parseGrade(grade?.grade);
         const status = sub?.status || p.submissionstatus || 'new';
-        // Оценка «проверена» — только у текущей попытки; оценка прошлой попытки и
-        // отзыв без балла — реакция преподавателя, но не проверка этой сдачи.
+        // Only a grade on the current attempt marks it as graded. A grade on an
+        // earlier attempt or feedback without a score counts as a teacher response.
         const currentGraded = grade !== undefined &&
             gradeValue !== null &&
             grade.attemptnumber === (sub?.attemptnumber ?? 0);
@@ -310,7 +311,7 @@ async function collectSubmissionRows(assignmentId, cmid, options, records) {
         };
     });
 }
-// --- Тулы ----------------------------------------------------------------
+// --- Tools ----------------------------------------------------------------
 const SUBMISSION_FILTERS = [
     'all',
     'submitted',
@@ -331,7 +332,7 @@ const ROW_MATCHES = {
     needs_attention: (r) => Boolean(r.commentsPartial) || NEEDS_ATTENTION.includes(r.review),
     open: (r) => Boolean(r.commentsPartial) || OPEN.includes(r.review),
 };
-/** Расшифровка состояний для описаний тулов: одна на оба тула. */
+/** Review state definitions shared by both tool descriptions. */
 const REVIEW_STATES_HELP = 'review is what the submission needs from the teacher, computed from the submission, grade ' +
     'and submission comment times (a teacher comment is one whose author is not the student): ' +
     'new_submission — submitted, no grade, no teacher reaction yet: review it; ' +
@@ -444,8 +445,8 @@ export const assignmentsTools = {
             const assignments = await courseAssignments(args.courseId, opts);
             if (args.brief)
                 return { courseId: args.courseId, items: assignments.map(assignmentSummary) };
-            // Проходной балл живёт в элементе журнала оценок, а mod_assign_get_assignments
-            // его не отдаёт. Берём из модуля курса; не вышло — поле просто null.
+            // The gradebook item stores the passing grade. mod_assign_get_assignments
+            // omits it, so read it from the course module. If the lookup fails, return null for this field.
             const passGrades = await Promise.all(assignments.map(async (a) => {
                 try {
                     return await client.modulePassGrade(a.cmid, opts);
@@ -541,8 +542,8 @@ export const assignmentsTools = {
                 };
             }
             const summary = reviewSummary();
-            // Задания по очереди: внутри задания комментарии и так идут пачкой, а
-            // параллель по заданиям умножила бы нагрузку на сайт.
+            // Process assignments one at a time. Comment requests within each assignment
+            // already run concurrently, so processing assignments in parallel would multiply the load on the site.
             const items = [];
             for (let start = 0; start < assignments.length; start += QUEUE_BATCH_SIZE) {
                 const batch = assignments.slice(start, start + QUEUE_BATCH_SIZE);
@@ -610,8 +611,8 @@ export const assignmentsTools = {
             const selected = selectAttempt(status, args.attemptNumber);
             const { sub, feedback } = selected;
             const gradeValue = parseGrade(feedback?.grade?.grade);
-            // Комментарии к сдаче — отдельный плагин, его может не быть на сайте или
-            // в задании. Тогда поле null, а сдача всё равно читается.
+            // The submission comments plugin may be unavailable on the site or for this
+            // assignment. In that case, return the submission with comments set to null.
             let comments = [];
             let commentsPartial = false;
             if (sub) {

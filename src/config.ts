@@ -1,23 +1,23 @@
 /**
- * Единая точка конфигурации MCP-сервера.
+ * Central configuration for the MCP server.
  *
- * Все env-vars читаются здесь один раз на старте. Это даёт:
- *   1. Один stub для тестов вместо моков process.env в каждом модуле
- *   2. Документированный список переменных в одном месте
- *   3. Раннюю валидацию (плохой MOODLE_TIMEOUT → понятная ошибка, не NaN в fetch)
+ * Reading environment variables here once at startup lets tests stub the
+ * configuration without mocking process.env in each module. It also keeps
+ * the variable definitions and their documentation together. Startup validation
+ * reports an invalid MOODLE_TIMEOUT before a NaN timeout can reach fetch.
  */
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 
-/** Значения, которые в env означают «включено». Всё прочее — выключено. */
+/** Environment values that enable a flag. All other values disable it. */
 const TRUTHY_FLAG = new Set(['1', 'true', 'yes', 'on']);
 
 /**
- * Приводит env-строку к булеву флагу. Ключевое — НЕ падать на незнакомом
- * значении: `MOODLE_DEBUG=false` это попытка выключить отладку, а не ошибка
- * конфигурации, и ронять из-за неё сервер несоразмерно.
+ * Converts an environment value to a boolean flag. Unrecognized values leave
+ * the flag off so that parsing can continue. For example, `MOODLE_DEBUG=false`
+ * disables debugging and allows the server to start normally.
  */
 function toFlag(value: unknown): boolean {
   if (typeof value === 'boolean') return value;
@@ -25,35 +25,36 @@ function toFlag(value: unknown): boolean {
 }
 
 /**
- * Тот же разбор флага, но БЕЗ обращения к разобранному конфигу.
+ * Parses the debug flag directly from the environment using the same rules.
  *
- * Нужен обработчику ошибки старта в `index.ts`: конфиг там мог не пройти
- * валидацию, и `isDebug()` бросил бы повторно внутри catch.
+ * The startup error handler in `index.ts` needs this when configuration
+ * validation fails. Calling `isDebug()` would throw again inside the catch block.
  */
 export function isDebugRequested(rawValue = process.env.MOODLE_DEBUG): boolean {
   return toFlag(rawValue);
 }
 
 /**
- * Каноническая форма адреса сайта: без завершающих слэшей.
+ * Returns the canonical site URL with trailing slashes removed.
  *
- * Moodle подписывает ответ launch.php как md5(wwwroot + passport), а wwwroot
- * хранится без слэша на конце. Адрес из env и адрес в файле токена сравниваются
- * тоже в этой форме — иначе `https://x/` и `https://x` считались бы разными
- * сайтами и требовали перелогина.
+ * Moodle signs the launch.php response with md5(wwwroot + passport) and stores
+ * wwwroot without a trailing slash. Comparing the URLs from the environment
+ * and the token file in this form ensures that `https://x/` and `https://x`
+ * identify the same site without requiring another login.
  */
 export function normalizeSiteUrl(url: string): string {
   return url.trim().replace(/\/+$/, '');
 }
 
-/** Каталог с файлом токена и профилем Chrome для логина. */
+/** Directory containing the token file and the Chrome profile used for login. */
 export const CONFIG_DIR = join(homedir(), '.config', 'mcp-moodle');
 
 /**
- * Схема окружения. `.describe()` каждого поля — источник таблиц «Конфигурация»
- * в README.md и «Environment» в AGENTS.md: их генерирует `scripts/env-docs.mjs`
- * (`npm run docs:env`), руками таблицы не править. Поэтому описание — одна
- * строка в терминах пользователя; всё, что длиннее, идёт в JSDoc рядом.
+ * Environment schema. `scripts/env-docs.mjs` (`npm run docs:env`) generates
+ * the Configuration table in README.md and the Environment table in AGENTS.md
+ * from each field's `.describe()` text. Make changes here to regenerate the
+ * tables. Keep each description to one user-facing line and put additional
+ * details in the adjacent JSDoc comment.
  */
 export const envSchema = z.object({
   MOODLE_URL: z
@@ -63,9 +64,9 @@ export const envSchema = z.object({
     .describe('Moodle site address (wwwroot), e.g. `https://moodle.example.org`'),
 
   /**
-   * Формат `{"site","token","privatetoken"}`, права 0600. Пишет его
-   * `moodle-mcp-login`, читает сервер на каждый запрос — перелогин
-   * подхватывается без перезапуска хоста.
+   * `moodle-mcp-login` writes a JSON file with the fields `site`, `token`, and
+   * `privatetoken` and permissions 0600. The server reads it on every request,
+   * so a new login takes effect without restarting the host.
    */
   MOODLE_TOKEN_FILE: z
     .string()
@@ -73,8 +74,8 @@ export const envSchema = z.object({
     .describe('Where `moodle-mcp-login` saves the token (path is resolved via `homedir()`)'),
 
   /**
-   * Если задан — используется как есть, файл токена не читается и проверка
-   * сайта не делается: это ручной режим для CI и смок-прогонов.
+   * When set, the server uses this token directly and skips both the token
+   * file and the site check. CI jobs and smoke tests can use this override.
    */
   MOODLE_TOKEN: z.string().optional().describe('Web service token override (CI / smoke tests)'),
 
@@ -86,8 +87,9 @@ export const envSchema = z.object({
     .describe('Timeout of a single API request (ms)'),
 
   /**
-   * Нужен только `moodle-mcp-login`. Без него ищутся по PATH
-   * `CHROME_CANDIDATES` из `src/cli/chrome.ts`.
+   * Only `moodle-mcp-login` needs the Chrome binary override. When it is
+   * unset, the login command searches PATH for `CHROME_CANDIDATES` from
+   * `src/cli/chrome.ts`.
    */
   MOODLE_EDITOR_PORT: z.coerce
     .number()
@@ -102,8 +104,8 @@ export const envSchema = z.object({
     .describe('Chrome/Chromium binary for `moodle-mcp-login` (looked up in PATH by default)'),
 
   /**
-   * Влияет на два канала: порог stderr-вывода и уровень `debug` в
-   * notifications хоста (см. `src/utils/logger.ts`).
+   * Controls the log threshold for stderr and whether the host receives log
+   * notifications at the `debug` level (see `src/utils/logger.ts`).
    */
   MOODLE_DEBUG: z
     .preprocess(toFlag, z.boolean())
@@ -116,8 +118,9 @@ export const envSchema = z.object({
 export type Config = z.infer<typeof envSchema>;
 
 /**
- * Чем заменить фактический default в документации, когда он зависит от машины
- * (`homedir()` подставил бы путь того, кто запустил генератор).
+ * Display values for machine-dependent defaults in generated documentation.
+ * Otherwise, `homedir()` would expose the home directory of whoever ran the
+ * generator.
  */
 export const ENV_DISPLAY_DEFAULTS: Partial<Record<keyof Config, string>> = {
   MOODLE_TOKEN_FILE: '~/.config/mcp-moodle/token.json',
@@ -126,11 +129,11 @@ export const ENV_DISPLAY_DEFAULTS: Partial<Record<keyof Config, string>> = {
 let cached: Config | null = null;
 
 /**
- * Снимок окружения для схемы: пустые строки выбрасываются как «не задано».
+ * Takes an environment snapshot for the schema, treating blank values as unset.
  *
- * MCP-реестры и обёртки штатно подставляют `""` вместо того, чтобы не задавать
- * переменную вовсе. Без этой нормализации `MOODLE_TIMEOUT=` роняло бы старт
- * вместо применения дефолта.
+ * MCP registries and wrappers commonly supply `""` for an unset variable.
+ * Dropping blank values lets `MOODLE_TIMEOUT=` use the default and prevents
+ * a startup validation error.
  */
 function envSnapshot(): Record<string, string> {
   const snapshot: Record<string, string> = {};
@@ -146,8 +149,8 @@ export function getConfig(): Config {
   const parsed = envSchema.safeParse(envSnapshot());
 
   if (!parsed.success) {
-    // Только путь и текст проблемы: значение переменной (а это может быть
-    // MOODLE_TOKEN) в сообщение не попадает.
+    // Include only the field path and issue message. The environment value
+    // could contain the MOODLE_TOKEN secret.
     const issues = parsed.error.issues
       .map((i) => `  - ${i.path.join('.')}: ${i.message}`)
       .join('\n');
@@ -162,7 +165,7 @@ export function isDebug(): boolean {
   return getConfig().MOODLE_DEBUG;
 }
 
-/** Сброс кэша (только для тестов). */
+/** Clears the cached configuration for tests only. */
 export function resetConfig(): void {
   cached = null;
 }

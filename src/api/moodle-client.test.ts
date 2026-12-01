@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 describe('encodeParams', () => {
-  it('массивы и вложенные объекты разворачиваются в формат Moodle', () => {
+  it('flattens arrays and nested objects into Moodle form parameters', () => {
     expect(
       encodeParams({
         assignmentids: [5, 6],
@@ -27,7 +27,7 @@ describe('encodeParams', () => {
     ]);
   });
 
-  it('булевы уходят как 1/0, undefined и null пропускаются', () => {
+  it('encodes booleans as 1 or 0 and omits undefined and null values', () => {
     expect(
       encodeParams({ addattempt: false, applytoall: true, skip: undefined, nul: null }),
     ).toEqual([
@@ -36,7 +36,7 @@ describe('encodeParams', () => {
     ]);
   });
 
-  it('массив объектов — индексы и ключи вперемешку', () => {
+  it('combines array indices with property names for arrays of objects', () => {
     expect(encodeParams({ options: [{ name: 'a', value: 1 }] })).toEqual([
       ['options[0][name]', 'a'],
       ['options[0][value]', '1'],
@@ -45,7 +45,7 @@ describe('encodeParams', () => {
 });
 
 describe('scrub', () => {
-  it('вычищает token, wstoken и privatetoken в URL и формах', () => {
+  it('redacts token, wstoken, and privatetoken values in URLs and form data', () => {
     expect(scrub('https://x/pluginfile.php/1/a.txt?token=abc123&forcedownload=1')).toBe(
       'https://x/pluginfile.php/1/a.txt?token=***&forcedownload=1',
     );
@@ -53,11 +53,11 @@ describe('scrub', () => {
     expect(scrub('privatetoken=zzz')).toBe('privatetoken=***');
   });
 
-  it('вычищает известное значение токена где угодно в тексте', () => {
+  it('redacts a known token value wherever it appears in the text', () => {
     expect(scrub(`Invalid token ${FAKE_TOKEN} given`, FAKE_TOKEN)).toBe('Invalid token *** given');
   });
 
-  it('не ломает экранирование в JSON', () => {
+  it('preserves JSON escaping', () => {
     const json = JSON.stringify({ text: 'link?token=abc"' });
     expect(() => {
       JSON.parse(scrub(json));
@@ -66,7 +66,7 @@ describe('scrub', () => {
 });
 
 describe('MoodleClient.call', () => {
-  it('шлёт POST на server.php с токеном, функцией и форматом json', async () => {
+  it('posts the token, function name, and requested JSON response format to server.php', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -82,14 +82,14 @@ describe('MoodleClient.call', () => {
     expect(body.get('userid')).toBe('7');
   });
 
-  it('исключение Moodle при HTTP 200 становится ошибкой kind=moodle с errorcode', async () => {
+  it('maps a Moodle exception in an HTTP 200 response to kind=moodle and preserves its errorcode', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
         jsonResponse({
           exception: 'required_capability_exception',
           errorcode: 'nopermissions',
-          message: 'Нет прав',
+          message: 'Permission denied',
         }),
       ),
     );
@@ -104,10 +104,10 @@ describe('MoodleClient.call', () => {
       errorcode: 'nopermissions',
       wsfunction: 'mod_assign_get_grades',
     });
-    expect((err as Error).message).toContain('Нет прав');
+    expect((err as Error).message).toContain('Permission denied');
   });
 
-  it('invalidtoken — kind=auth с подсказкой про логин, токен в тексте вычищен', async () => {
+  it('maps invalidtoken to kind=auth, includes a login hint, and redacts the token', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -128,7 +128,7 @@ describe('MoodleClient.call', () => {
     expect(err.message).not.toContain(FAKE_TOKEN);
   });
 
-  it('HTTP-ошибка — kind=http, тело вычищено от токена', async () => {
+  it('maps an HTTP error to kind=http and redacts the token from the response body', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(`bad wstoken=${FAKE_TOKEN}`, { status: 404 })),
@@ -143,7 +143,7 @@ describe('MoodleClient.call', () => {
     expect(err.message).not.toContain(FAKE_TOKEN);
   });
 
-  it('не-JSON — kind=parse', async () => {
+  it('maps a non-JSON response to kind=parse', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response('<html>maintenance</html>', { status: 200 })),
@@ -152,7 +152,7 @@ describe('MoodleClient.call', () => {
     await expect(fakeClient().call('f')).rejects.toMatchObject({ kind: 'parse' });
   });
 
-  it('сетевую ошибку чтения ретраит, текст ошибки без токена', async () => {
+  it('retries a read after a network error and keeps the token out of error messages', async () => {
     const fetchMock = vi
       .fn()
       .mockRejectedValueOnce(new TypeError('fetch failed'))
@@ -168,7 +168,7 @@ describe('MoodleClient.call', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('мутацию не ретраит', async () => {
+  it('never retries a mutation', async () => {
     const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
     vi.stubGlobal('fetch', fetchMock);
     const client = new MoodleClient({
@@ -185,11 +185,11 @@ describe('MoodleClient.call', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('ошибка получения токена — kind=auth', async () => {
+  it('maps a token retrieval failure to kind=auth', async () => {
     const client = new MoodleClient({
       siteUrl: FAKE_SITE,
       getToken: async () => {
-        throw new Error('Нет файла токена');
+        throw new Error('Token file missing');
       },
     });
 
@@ -200,7 +200,7 @@ describe('MoodleClient.call', () => {
 describe('MoodleClient.normalizeFileUrl', () => {
   const client = fakeClient();
 
-  it('ссылку интерфейса переписывает на webservice и убирает токен', () => {
+  it('rewrites a Moodle UI file URL to the web service endpoint and removes the token', () => {
     const url = client.normalizeFileUrl(
       `${FAKE_SITE}/pluginfile.php/12/assignsubmission_file/submission_files/3/a.zip?token=x`,
     );
@@ -209,12 +209,12 @@ describe('MoodleClient.normalizeFileUrl', () => {
     );
   });
 
-  it('ссылку веб-сервиса оставляет как есть', () => {
+  it('preserves an existing web service file URL', () => {
     const raw = `${FAKE_SITE}/webservice/pluginfile.php/12/x/y/0/a.txt`;
     expect(client.normalizeFileUrl(raw).toString()).toBe(raw);
   });
 
-  it('чужой сайт и не-файловые адреса отклоняет — токен туда не уйдёт', () => {
+  it('rejects off-site and non-file URLs before a token can be sent to them', () => {
     expect(() => client.normalizeFileUrl('https://evil.example.com/pluginfile.php/1/a')).toThrow(
       /does not point to/,
     );
@@ -222,7 +222,7 @@ describe('MoodleClient.normalizeFileUrl', () => {
     expect(() => client.normalizeFileUrl('not a url')).toThrow();
   });
 
-  it('учитывает сайт в подкаталоге', () => {
+  it('respects the site path when Moodle is installed in a subdirectory', () => {
     const sub = new MoodleClient({
       siteUrl: 'https://example.org/moodle',
       getToken: async () => 't',
@@ -237,7 +237,7 @@ describe('MoodleClient.normalizeFileUrl', () => {
 });
 
 describe('MoodleClient.openFile', () => {
-  it('добавляет токен в запрос, но не в возвращаемый URL', async () => {
+  it('adds the token to the request and omits it from the returned URL', async () => {
     const fetchMock = vi.fn(
       async () => new Response('data', { headers: { 'Content-Type': 'text/plain' } }),
     );
@@ -253,7 +253,7 @@ describe('MoodleClient.openFile', () => {
     expect(await response.text()).toBe('data');
   });
 
-  it.each([16, 150_000])('сохраняет исходные байты JSON длиной %i с BOM', async (length) => {
+  it.each([16, 150_000])('preserves the original JSON bytes for %i characters and a BOM', async (length) => {
     const bytes = Buffer.from('\uFEFF' + JSON.stringify({ data: 'я'.repeat(length) }));
     vi.stubGlobal(
       'fetch',
@@ -263,7 +263,7 @@ describe('MoodleClient.openFile', () => {
     expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
   });
 
-  it('начинает передавать большой JSON до получения конца файла', async () => {
+  it('starts streaming a large JSON file before the entire file arrives', async () => {
     let source!: ReadableStreamDefaultController<Uint8Array>;
     const stream = new ReadableStream<Uint8Array>({
       start(c) {
@@ -284,7 +284,7 @@ describe('MoodleClient.openFile', () => {
     expect((await reader.read()).value).toEqual(new TextEncoder().encode('"]'));
     expect((await reader.read()).done).toBe(true);
   });
-  it('отличает длинную ошибку Moodle от одноимённого поля во вложении', async () => {
+  it('distinguishes a long Moodle error from an attachment with the same exception field', async () => {
     const data = JSON.stringify({
       exception: 'moodle_exception',
       errorcode: 'invalidtoken',
@@ -298,7 +298,7 @@ describe('MoodleClient.openFile', () => {
     expect(await (await read()).response.text()).toBe(data);
   });
 
-  it('JSON-исключение вместо файла становится ошибкой', async () => {
+  it('raises an error when Moodle returns a JSON exception in place of a file', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -314,7 +314,7 @@ describe('MoodleClient.openFile', () => {
   });
 });
 
-it('кэширует доступный и отсутствующий порог по токену и модулю до истечения срока', async () => {
+it('caches both present and missing passing grades by token and module until expiry', async () => {
   let credential = 'teacher-a';
   const client = new MoodleClient({ siteUrl: FAKE_SITE, getToken: async () => credential });
   const fetch = vi.fn(async () =>

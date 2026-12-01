@@ -2,47 +2,47 @@ import { describe, expect, it } from 'vitest';
 import { describeGradeType, htmlToText, isoTime, parseGrade, plainToHtml } from './format.js';
 
 describe('htmlToText', () => {
-  it('абзацы, переводы строк и списки сохраняются, теги уходят', () => {
+  it('preserves paragraphs, line breaks, and lists while stripping tags', () => {
     expect(
       htmlToText(
-        '<p>Первый&nbsp;абзац</p><p>Второй<br>строка</p><ul><li>раз</li><li>два</li></ul>',
+        '<p>First&nbsp;paragraph</p><p>Second<br>line</p><ul><li>one</li><li>two</li></ul>',
       ),
-    ).toBe('Первый абзац\n\nВторой\nстрока\n\n- раз\n- два');
+    ).toBe('First paragraph\n\nSecond\nline\n\n- one\n- two');
   });
 
-  it('ссылка — текст и адрес в скобках', () => {
-    expect(htmlToText('<a href="https://example.org/doc">документация</a>')).toBe(
-      'документация (https://example.org/doc)',
+  it('returns the link text followed by the URL in parentheses', () => {
+    expect(htmlToText('<a href="https://example.org/doc">documentation</a>')).toBe(
+      'documentation (https://example.org/doc)',
     );
   });
 
-  it('сущности раскодируются, script/style выбрасываются', () => {
+  it('decodes HTML entities and removes script and style elements', () => {
     expect(htmlToText('<style>p{}</style>a &lt; b &amp;&amp; c &#8212; &#x41;')).toBe(
       'a < b && c — A',
     );
   });
 
-  it('пусто и null — пустая строка', () => {
+  it('returns an empty string for null or empty input', () => {
     expect(htmlToText(null)).toBe('');
     expect(htmlToText('')).toBe('');
   });
 });
 
 describe('plainToHtml', () => {
-  it('экранирует и делит на абзацы', () => {
-    expect(plainToHtml('Хорошо <b>\nвторая строка\n\nНовый абзац')).toBe(
-      '<p>Хорошо &lt;b&gt;<br>вторая строка</p><p>Новый абзац</p>',
+  it('escapes HTML and splits the text into paragraphs', () => {
+    expect(plainToHtml('Good <b>\nsecond line\n\nNew paragraph')).toBe(
+      '<p>Good &lt;b&gt;<br>second line</p><p>New paragraph</p>',
     );
   });
 });
 
 describe('isoTime / parseGrade / describeGradeType', () => {
-  it('0 — не задано', () => {
+  it('treats a timestamp of 0 as unset', () => {
     expect(isoTime(0)).toBeNull();
     expect(isoTime(1_700_000_000)).toBe('2023-11-14T22:13:20.000Z');
   });
 
-  it('оценка -1 и пусто — null, строка — число', () => {
+  it('returns null for -1 or a missing grade and parses other numeric grade strings', () => {
     expect(parseGrade('-1.00000')).toBeNull();
     expect(parseGrade('')).toBeNull();
     expect(parseGrade(undefined)).toBeNull();
@@ -50,7 +50,7 @@ describe('isoTime / parseGrade / describeGradeType', () => {
     expect(parseGrade('0.00000')).toBe(0);
   });
 
-  it('знак поля grade различает баллы, шкалу и «без оценки»', () => {
+  it('uses the sign of the grade field to distinguish points, scales, and ungraded assignments', () => {
     expect(describeGradeType(100)).toEqual({ type: 'points', max: 100 });
     expect(describeGradeType(-3)).toEqual({ type: 'scale', scaleId: 3 });
     expect(describeGradeType(0)).toEqual({ type: 'none' });

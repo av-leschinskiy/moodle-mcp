@@ -1,7 +1,8 @@
 /**
- * Состояние разбора сдачи: что сейчас нужно от преподавателя. Чистая функция
- * над временами сдачи, оценки и комментариев; модель, крайние случаи и почему
- * так — атом docs/features/review-state.md.
+ * The review state indicates what the teacher needs to do about a submission.
+ * A pure function derives it from the submission status and the timestamps of
+ * edits, grades, feedback, and comments. See docs/features/review-state.md
+ * for the model, edge cases, and rationale.
  */
 
 export const REVIEW_STATES = [
@@ -18,7 +19,7 @@ export const REVIEW_STATES = [
 
 export type ReviewState = (typeof REVIEW_STATES)[number];
 
-/** Состояния, где ход за преподавателем. */
+/** States that require action from the teacher. */
 export const NEEDS_ATTENTION: readonly ReviewState[] = [
   'new_submission',
   'resubmitted',
@@ -26,22 +27,23 @@ export const NEEDS_ATTENTION: readonly ReviewState[] = [
   'student_comment',
 ];
 
-/** Незакрытая работа: ход за преподавателем или ждём студента. */
+/** Work that still requires action from the teacher or the student. */
 export const OPEN: readonly ReviewState[] = [...NEEDS_ATTENTION, 'awaiting_student', 'rework'];
 
 export interface ReviewInput {
-  /** Статус последней попытки: `new`, `draft`, `submitted`, `reopened`; нет записи — undefined. */
+  /** Status of the latest attempt (`new`, `draft`, `submitted`, or `reopened`), or undefined if there is no record. */
   status: string | undefined;
-  /** Время последнего изменения сдачи студентом (unix, секунды). */
+  /** Unix timestamp in seconds of the student's last change to the submission. */
   modifiedAt: number | undefined;
-  /** Оценка текущей попытки выставлена: время записи оценки. */
+  /** Time the grade for the current attempt was recorded. */
   gradedAt: number | null;
   /**
-   * Время записей оценки без оценки: отзыв без балла у текущей попытки или
-   * оценка прошлой попытки. Это реакция преподавателя, но не «проверена».
+   * Time of feedback without a score on the current attempt or of a grade on
+   * a previous attempt. Either counts as a teacher response while leaving
+   * the current attempt ungraded.
    */
   feedbackAt: number | null;
-  /** Комментарии к сдаче: время и автор-преподаватель ли (не сам студент). */
+  /** Submission comments with their timestamps and a flag indicating whether the teacher wrote them. */
   comments: { at: number; byTeacher: boolean }[];
 }
 
@@ -76,8 +78,9 @@ export function reviewState(input: ReviewInput): ReviewState {
     }
   })();
 
-  // Студент написал после последней реакции преподавателя — на сдачу, где ход
-  // был не за преподавателем. Новая работа и досылка и так требуют разбора.
+  // A student comment newer than any teacher response brings the submission
+  // back to the teacher's attention. New submissions and unreviewed updates
+  // already require review.
   const quiet: ReviewState[] = [
     'graded',
     'update_reviewed',

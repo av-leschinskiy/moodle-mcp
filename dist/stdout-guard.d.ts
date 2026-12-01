@@ -1,13 +1,14 @@
 /**
- * Перехват `console.log` — stdout зарезервирован под MCP JSON-RPC.
+ * Redirects `console.log` to stderr because stdout is reserved for MCP JSON-RPC.
  *
- * Живёт отдельным модулем, чтобы `index.ts` мог подключить его side-effect
- * импортом ПЕРВОЙ строкой: ESM выполняет весь граф импортов до тела модуля,
- * поэтому присваивание внутри `index.ts` не покрывало фазу загрузки — а это
- * ровно тот момент, когда чужая зависимость печатает баннер и ломает транспорт.
+ * Keeping the override in a separate module lets `index.ts` load it with a
+ * side-effect import on the very first line. ESM evaluates imported modules
+ * before the importing module's body runs. An assignment in `index.ts` would
+ * run too late to catch a dependency that prints a banner during loading and
+ * disrupts the transport.
  *
- * Восстановить перехваченный `console.log` невозможно (транспорт уже занял
- * stdout), поэтому оригинал не сохраняем.
+ * Once the transport owns stdout, it is no longer safe to restore the original
+ * `console.log`, so there is no need to save it.
  */
 export {};
 //# sourceMappingURL=stdout-guard.d.ts.map

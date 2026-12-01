@@ -1,14 +1,15 @@
 /**
- * Хранилище токена веб-сервиса Moodle на диске.
+ * Stores the Moodle web service token on disk.
  *
- * Файл: `~/.config/mcp-moodle/token.json` (путь настраивается через
- * MOODLE_TOKEN_FILE), формат `{"site","token","privatetoken"}`. Создаётся
- * `moodle-mcp-login`; читается сервером при каждом запросе.
+ * `moodle-mcp-login` creates `~/.config/mcp-moodle/token.json` with the JSON
+ * fields `site`, `token`, and `privatetoken`. MOODLE_TOKEN_FILE overrides the
+ * path. The server reads the file on each request.
  *
- * Права 0600 (только владелец) — не secret-vault, но и не plaintext в `/tmp`.
+ * Mode 0600 limits access to the owner. The token is stored in a regular file
+ * in the configuration directory, outside `/tmp`, without a secrets vault.
  *
- * Ни одно сообщение об ошибке отсюда не содержит содержимого файла: текст
- * `SyntaxError` из `JSON.parse` цитирует кусок входа, а вход — это токен.
+ * Error messages must never include file contents. The `SyntaxError` thrown
+ * by `JSON.parse` can quote part of the input and expose the token.
  */
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -16,18 +17,19 @@ import { z } from 'zod';
 import { getConfig, normalizeSiteUrl } from '../config.js';
 import { PACKAGE_NAME } from '../version.js';
 /**
- * Подсказка войти заново. Команда — через `-p`: без него npx искал бы пакет
- * с именем команды, а `moodle-mcp-login` в npm — чужое, никем не занятое имя.
+ * Prompts the user to log in again. `-p` tells npx which package provides the
+ * command. Without it, npx would look up `moodle-mcp-login`, an unclaimed npm
+ * package name that someone else could register.
  */
 export const LOGIN_HINT = `Run: npx -y -p ${PACKAGE_NAME} moodle-mcp-login`;
 const tokenFileSchema = z.object({
-    /** wwwroot сайта, для которого выпущен токен. */
+    /** The wwwroot of the site that issued the token. */
     site: z.string().url(),
     token: z.string().min(1),
     /**
-     * Второй токен из ответа launch.php: им мобильное приложение получает
-     * автологин-ключ. Серверу не нужен, но сохраняется — формат общий с
-     * прежними файлами, и выбрасывать выданное сайтом незачем.
+     * The mobile app uses this second token from launch.php to obtain an
+     * automatic login key. The server has no use for it, but keeps the value
+     * issued by the site to preserve the format of existing token files.
      */
     privatetoken: z.string().optional(),
 });
@@ -57,8 +59,8 @@ export async function readToken(path) {
 export async function writeToken(path, stored) {
     tokenFileSchema.parse(stored);
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    // Временный файл рядом и rename: в пределах одной ФС это атомарно, и
-    // работающий сервер видит либо прежний токен целиком, либо новый.
+    // Write the temporary file in the same directory so the rename is atomic.
+    // The running server sees either the complete old file or the complete new one.
     const tmpPath = `${path}.tmp-${process.pid}`;
     try {
         await writeFile(tmpPath, JSON.stringify(stored), { mode: 0o600 });
@@ -70,12 +72,12 @@ export async function writeToken(path, stored) {
     }
 }
 /**
- * Токен для запроса: `MOODLE_TOKEN` из env либо файл токена.
+ * Gets the token for a request from `MOODLE_TOKEN` or, if unset, from the token file.
  *
- * Файл читается на каждый вызов (он крошечный): перелогин подхватывается без
- * перезапуска хоста. Сайт в файле обязан совпасть с MOODLE_URL — токен одного
- * Moodle на другом не работает, а ошибка `invalidtoken` от чужого сайта
- * не подсказывает, в чём дело.
+ * The file is small enough to read on every call, so logging in again takes
+ * effect without restarting the host. The site in the file must match MOODLE_URL
+ * because a token is valid only on the Moodle site that issued it. Another
+ * site's `invalidtoken` error would give no indication of the mismatch.
  */
 export async function getToken() {
     const cfg = getConfig();

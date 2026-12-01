@@ -1,11 +1,11 @@
 /**
- * Скачивание файлов сдачи на локальный диск.
+ * Download submission files to local disk.
  */
 import { z } from 'zod';
 /**
- * Имя файла из последнего сегмента URL, безопасное для ФС: без разделителей
- * путей, управляющих символов и `..` — имя приходит с сервера, и писать по
- * нему за пределы destDir нельзя.
+ * Derive a safe filename from the last URL segment. Replace path separators
+ * and control characters, and handle special names such as `..` so a name
+ * supplied by the server cannot direct writes outside destDir.
  */
 export declare function safeFileName(url: URL): string;
 export declare const filesTools: {
