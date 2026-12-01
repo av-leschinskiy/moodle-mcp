@@ -1,65 +1,34 @@
 ---
-title: Состояние разбора сдачи
-description: Как сервер решает, что сдача требует от преподавателя, — по временам сдачи, оценки и комментариев — и почему крайние случаи решены так. Читать перед правкой поля review, фильтров needs_attention и open и сводки по курсу
+title: Submission review state
+description: How the server uses submission, grade, and comment timestamps to determine what the instructor needs to do next, and why it handles edge cases this way. Read this before changing the review field, the needs_attention and open filters, or the course summary
 tags: [submissions]
 code: [src/utils/review-state.ts, src/tools/assignments.ts]
 ---
 
-## Как устроено
+## How it works
 
-Поле `review` у строк `moodle_list_submissions` и `moodle_list_pending_submissions` —
-ответ на вопрос «что сейчас делать преподавателю с этой сдачей». Флаг Moodle «требует
-оценки» на него не отвечает: он горит на досылке, уже разобранной комментарием, и не
-отличает возврат после доработки от первой сдачи.
+The `review` field in each row returned by `moodle_list_submissions` and `moodle_list_pending_submissions` answers the question “What does the instructor need to do with this submission now?” Moodle’s “requires grading” flag stays set when the instructor has already addressed a submission update in a comment, and it cannot distinguish revised work from a first submission.
 
-Состояние считает чистая функция `reviewState` в `src/utils/review-state.ts` из четырёх
-времён последней попытки:
+The pure function `reviewState` in `src/utils/review-state.ts` computes the state for the latest attempt using four kinds of timestamps:
 
-- **изменение сдачи** — `timemodified` записи сдачи; возврат в черновик его не трогает;
-- **оценка** — запись оценки текущей попытки с выставленным баллом;
-- **реакция без оценки** — запись оценки без балла (только отзыв) или оценка прошлой
-  попытки: преподаватель отреагировал, но эту сдачу не проверял;
-- **комментарии к сдаче** — с автором: комментарий преподавателя — любой, чей автор не
-  сам студент, поэтому несколько преподавателей курса не перечисляются.
+- **Submission modification** — the `timemodified` value on the submission record. Reverting the submission to draft leaves this value unchanged.
+- **Grade** — the timestamp of a grade record with a score for the current attempt.
+- **Response without a grade** — the timestamp of a grade record containing only feedback, or of a grade for an earlier attempt. The instructor has responded but has not graded this submission.
+- **Submission comments** — each comment’s timestamp and author. Any comment by someone other than the student counts as an instructor comment, so there is no need to list every instructor on the course.
 
-Состав состояний, порядок проверок и группы `needs_attention` и `open` — константы того же
-модуля; расшифровку для агента несёт `REVIEW_STATES_HELP` в `src/tools/assignments.ts`.
+Constants in the same module define the states, the order of the checks, and the states included in `needs_attention` and `open`. `REVIEW_STATES_HELP` in `src/tools/assignments.ts` explains the states to the agent.
 
-## Инварианты
+## Invariants
 
-- **Комментарии запрашиваются только у участников с записью сдачи** (статус не `new`).
-  Без записи комментариев нет, и состояние «не сдана» от них не зависит; так на задание
-  уходит один запрос на сдавшего, а не на каждого участника курса. Запросы ограничены
-  по параллельности константой `COMMENT_CONCURRENCY`, задания сводки идут по очереди.
-- **Комментарии не прочитались — состояние всё равно считается** по временам сдачи и
-  оценки, а строка несёт `commentsUnavailable: true`. Разобранную досылку тогда не
-  отличить от неразобранной: она показывается как неразобранная, то есть не теряется.
-- **Время комментария сравнивается со временем изменения сдачи нестрого**: комментарий в
-  ту же секунду, что и изменение, считается ответом на него.
+- **Comments are fetched only for participants who have a submission record** (status other than `new`). Without a record, there are no comments, and the “not submitted” state does not depend on them. Each assignment therefore requires one comment request per participant with a submission record instead of one per course participant. `COMMENT_CONCURRENCY` limits concurrent requests. The summary processes assignments one at a time.
+- **If comments cannot be fetched, the state is still computed** from the submission and grade timestamps, and the row includes `commentsUnavailable: true`. In this case, the server cannot tell whether the instructor has reviewed a submission update. It shows the update as unreviewed so the instructor can still see it.
+- **The comment timestamp comparison is inclusive**: a comment posted in the same second as a submission change counts as a response to that change.
 
-## Почему так
+## Rationale
 
-- **Сдана, без оценки, преподаватель ответил комментарием позже сдачи** — отдельное
-  состояние `awaiting_student`, не «новая»: преподаватель уже посмотрел работу и задал
-  вопрос или попросил поправить, ход за студентом. Оно не входит в `needs_attention`, но
-  входит в `open`, чтобы работа без оценки не потерялась: её видно в сводке с
-  `status=open` вместе со временем последнего комментария, и по нему видно, сколько
-  студент молчит.
-- **Студент написал комментарий после последней реакции преподавателя** на сдачу, где ход
-  был не за преподавателем (проверена, досылка разобрана, ждём студента, на доработке,
-  черновик) — состояние `student_comment`. Комментарий не меняет время сдачи, поэтому
-  иначе вопрос студента после оценки или в ответ на замечание не виден нигде. Новая
-  сдача и неразобранная досылка требуют разбора и так, их состояние не подменяется.
-- **Черновик без реакции преподавателя** — «не сдана»: студент ещё не отправил работу.
-  Черновик после комментария или отзыва и открытая новая попытка — «на доработке».
-- **Оценка прошлой попытки не делает новую попытку проверенной**: после «открыть новую
-  попытку» сданная заново работа — «вернулась после доработки», хотя поле `grade` строки
-  по-прежнему показывает последнюю выставленную оценку.
+- **The student submitted work, it has no grade, and the instructor commented after submission** — this has its own state, `awaiting_student`. The work is no longer “new”: the instructor has looked at it and asked a question or requested a change. The next move is the student’s. The state is excluded from `needs_attention` but included in `open` so the ungraded work stays visible. The summary with `status=open` shows the time of the latest comment, so the instructor can see how long the student has gone without replying.
+- **The student commented after the instructor’s latest response** on a submission that required no action from the instructor (already reviewed, update already reviewed, awaiting the student, under revision, or in draft) — the state becomes `student_comment`. A comment does not change the submission timestamp, so a student’s question after grading or in response to feedback would otherwise go unnoticed. New submissions and unreviewed updates already require attention and retain their existing states.
+- **A draft with no instructor response** counts as “not submitted”: the student has not sent the work in yet. A draft following a comment or feedback counts as “under revision”, as does a newly opened attempt.
+- **A grade for an earlier attempt does not mark a new attempt as reviewed**: after the instructor selects “open a new attempt”, work submitted again counts as “resubmitted after revision”, even though the row’s `grade` field still shows the most recent grade awarded.
 
-Сводка до фильтрации нужна и для пустой очереди. Когда комментарии части сдач
-недоступны, преподаватель видит масштаб неполных данных и может проверить эти
-сдачи на сайте. Количество строк после фильтра отвечает на отдельный вопрос —
-сколько работ попало в выбранный список. При частично прочитанной переписке
-очередь сохраняет сдачу для ручной проверки даже при уже выставленной оценке.
-Преподаватель может открыть ветку на сайте и увидеть сообщения, которые
-изменили бы решение о следующем действии.
+The summary is computed before filtering, even when the queue is empty. If comments are unavailable for some submissions, the instructor can see how many submissions have incomplete data and check them on the site. The row count after filtering answers a separate question: how many submissions appear in the selected list. If only part of a comment thread could be fetched, the queue retains the submission for manual review even if it already has a grade. The instructor can open the thread on the site and read any messages that would change what to do next.
