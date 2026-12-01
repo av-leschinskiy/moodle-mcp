@@ -1,49 +1,49 @@
 ---
-title: Шаблон документа
-description: Копировать при создании атома в docs и оставить скелет разделов одного вида
+title: Document template
+description: Copy this template when creating a documentation atom in docs and keep only the section outline for the chosen document type
 tags: [docs]
 ---
 
-## Правило
+## Rule
 
-Конвенция. Как надо делать, утвердительно и без пересказа кода.
+Convention. State what to do in affirmative terms, without restating the code.
 
-## Почему
+## Rationale
 
-Конвенция. Одна–три фразы о причине правила.
+Convention. Explain the reason for the rule in one to three sentences.
 
-## Как устроено
+## How it works
 
-Фича. Модель и границы, которых не видно из кода; канон — ссылкой или в `code:`.
+Feature. Describe the model and any boundaries that are not apparent from the code. Link to the source of truth or identify it in `code:`.
 
-## Инварианты
+## Invariants
 
-Фича. Что выполняется всегда и что сломается при нарушении.
+Feature. State what must always hold and what breaks if an invariant is violated.
 
-## Почему так
+## Design rationale
 
-Фича. Причина устройства, без которой решение выглядит ошибкой.
+Feature. Explain the design choice that would otherwise look like a mistake.
 
-## Контракт
+## Contract
 
-Система. Что она принимает и отдаёт и на каких условиях.
+System. Describe what the system accepts and returns, and under what conditions.
 
-## Поведение
+## Behavior
 
-Система. Как она ведёт себя на деле, включая расхождения с документацией владельца.
+System. Describe how the system behaves in practice, including any discrepancies with the system owner's documentation.
 
-## Как с ней работать
+## How to use it
 
-Система. Точка входа нашего кода ссылкой и приёмы, которых нет в коде.
+System. Link to the entry point in our code and describe techniques the code does not show.
 
-## Симптом
+## Symptom
 
-Кейс. Как выглядит ситуация — ошибка тула, отказ сайта, обращение.
+Case. Describe how the issue presents itself, for example as a tool error, a website rejecting a request, or a support request.
 
-## Диагностика
+## Diagnosis
 
-Кейс. Как подтвердить причину.
+Case. Explain how to confirm the cause.
 
-## Действия
+## Actions
 
-Кейс. Что делать по каждой подтверждённой причине.
+Case. Specify what to do for each confirmed cause.
