@@ -1,7 +1,7 @@
 /**
- * Действия проверяющего, которые видит студент: оценка и отзыв, комментарий
- * к сдаче, возврат сдачи на доработку. Поэтому у каждого тула
- * `destructiveHint` и подтверждение хоста.
+ * Students can see the grader's changes to grades, feedback, submission comments,
+ * and submission status when work is returned for revision. Tools that make these
+ * changes set `destructiveHint` and require confirmation from the host.
  */
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
@@ -14,11 +14,12 @@ import { compactComment, fetchSubmissionStatus, fetchComments, gradingState, gra
 import { resubmissionWindow } from './resubmission.js';
 import { fetchSiteInfo } from './site.js';
 import { defineTool, reqOpts } from './types.js';
-/** Плагин отзыва-комментария и имя его поля в plugindata. */
+/** Field name used by the feedback comments plugin in plugindata. */
 const COMMENTS_EDITOR = 'assignfeedbackcomments_editor';
 /**
- * Проверка оценки по настройке задания до записи. Moodle сам выход за
- * максимум не отклоняет — значит, лишний ноль в оценке студент увидел бы.
+ * Validate the grade against the assignment's grading settings before saving.
+ * Moodle accepts grades above the maximum, so a student could see a grade
+ * entered with an extra zero.
  */
 export function validateGrade(gradeSetting, grade) {
     const type = describeGradeType(gradeSetting);
@@ -32,7 +33,7 @@ export function validateGrade(gradeSetting, grade) {
         throw new Error(`The assignment is graded on a scale (id ${type.scaleId}): the grade is the scale item number, an integer from 1.`);
     }
 }
-/** Сдача участника или его группы; нет сдачи — отказ с понятным текстом. */
+/** Return the participant's individual or group submission, or throw a clear error if none exists. */
 function requireSubmission(status, userId) {
     const sub = selectAttempt(status).sub;
     if (!sub || sub.status === 'new') {
@@ -41,9 +42,9 @@ function requireSubmission(status, userId) {
     return sub;
 }
 /**
- * Загружает картинки в один черновик пользователя и возвращает его itemid.
- * Перед записью сверяется с сайтом: разрешает ли сервис токена загрузку и
- * не меньше ли предел пользователя, — чтобы отказ пришёл до первого файла.
+ * Upload the images to a single draft area for the user and return its itemid.
+ * Before uploading the first file, check that the token's web service allows
+ * uploads and that each image fits within the user's upload limit.
  */
 async function uploadImages(images, opts) {
     const info = await fetchSiteInfo(opts);
@@ -60,7 +61,7 @@ async function uploadImages(images, opts) {
     let itemid = 0;
     for (const image of images) {
         const stored = await client.uploadDraftFile({ name: image.name, mimeType: image.mimeType, data: image.data }, itemid, opts);
-        // Имя в тексте должно совпасть с сохранённым, иначе картинка битая.
+        // The filename in the feedback must match the stored filename for the image to load.
         if (stored.filename !== image.name) {
             throw new Error(`Moodle stored image "${image.name}" as "${stored.filename}"; the grade was not saved.`);
         }
@@ -71,8 +72,8 @@ async function uploadImages(images, opts) {
     }
     return itemid;
 }
-// Moodle REST не предоставляет условную запись. Одновременные изменения
-// этой сдачи из одного процесса проверяются последовательно через повторный вызов.
+// Moodle's REST API does not support conditional writes. Reject overlapping writes
+// to the same submission in this process so a later call can recheck its state.
 const activeWrites = new Set();
 async function participantWrite(args, work) {
     const key = JSON.stringify([getMoodleClient().siteUrl, args.assignmentId, args.userId]);
@@ -99,7 +100,7 @@ function assertOpen(window, verifiedWindowInMoodle) {
                 : 'Check participant availability in Moodle.'));
 }
 async function revertToDraft(assignmentId, userId, opts) {
-    // Неудача приходит не исключением, а списком предупреждений.
+    // Moodle reports failures in the returned list of warnings.
     const warnings = await getMoodleClient().call(WS.revertToDraft, { assignmentid: assignmentId, userids: [userId] }, { ...opts, mutation: true });
     if (warnings.length > 0) {
         const detail = warnings.map((w) => w.message ?? w.warningcode).join('; ');
@@ -175,10 +176,10 @@ export const gradingTools = {
             return participantWrite(args, async () => {
                 const opts = reqOpts(signal);
                 const client = getMoodleClient();
-                // Картинки и ссылки на них проверяются локально, до любого запроса.
+                // Validate the images and their references locally before making any requests.
                 const images = await loadFeedbackImages(args.images ?? []);
                 const comment = composeFeedback(args.feedback, args.feedbackFormat, images);
-                // Настройка оценки задания: максимум или шкала.
+                // Look up the assignment's maximum grade or grading scale.
                 const { cm } = await client.call(WS.moduleByInstance, { module: 'assign', instance: args.assignmentId }, opts);
                 let gradeSetting = cm.grade;
                 if (gradeSetting === undefined) {
@@ -191,10 +192,10 @@ export const gradingTools = {
                     throw new Error(`Cannot read the grade setting of assignment ${args.assignmentId}.`);
                 }
                 validateGrade(gradeSetting, args.grade);
-                // Плагин отзывов при сохранении перезаписывает комментарий тем, что
-                // пришло в plugindata, поэтому отзыв обязателен: пересылка прежнего
-                // текста гоняла бы его через HTML из Moodle и ломала встроенные картинки.
-                // Проверяем после загрузки черновиков и непосредственно перед записью.
+                // Feedback is required because the plugin overwrites the comment with the value
+                // in plugindata. Resending the previous text as HTML from Moodle would break
+                // embedded images. Recheck the reviewed state after uploading draft files,
+                // immediately before saving the grade.
                 const itemid = images.length ? await uploadImages(images, opts) : 0;
                 const selected = selectAttempt(await fetchSubmissionStatus(args.assignmentId, args.userId, opts), args.attemptNumber);
                 const state = gradingState(args.assignmentId, args.userId, selected);
@@ -216,18 +217,18 @@ export const gradingTools = {
                     }, { ...opts, mutation: true });
                 }
                 else {
-                    // mod_assign_save_grade принимает у редактора отзыва только text и
-                    // format: itemid черновика он отвергает, и файлы к отзыву не попадут.
-                    // Форма оценки (то же, что сохраняет панель оценивания) берёт
-                    // редактор целиком и переносит файлы черновика в область отзыва.
-                    // Ошибка загрузки обрывает вызов до записи оценки.
+                    // mod_assign_save_grade accepts only text and format from the feedback editor.
+                    // It rejects the draft itemid, which is needed to attach files to the feedback.
+                    // The grading panel saves through the grading form, which accepts all editor
+                    // fields and moves the draft files into the feedback area.
+                    // An upload failure stops the operation before the grade is saved.
                     const form = new URLSearchParams(encodeParams({
                         grade: args.grade,
                         attemptnumber: state.attempt,
                         addattempt: args.addAttempt,
                         workflowstate: args.workflowState,
                         applytoall: args.applyToAll,
-                        // Как у mod_assign_save_grade: без поля Moodle уведомляет студента.
+                        // Match mod_assign_save_grade's default of notifying the student when this field is omitted.
                         sendstudentnotifications: true,
                         [COMMENTS_EDITOR]: { ...comment, itemid },
                     })).toString();
@@ -241,8 +242,7 @@ export const gradingTools = {
                         throw new Error(`Moodle did not save the grade: ${detail}`);
                     }
                 }
-                // Читаем обратно: подтверждение — то, что Moodle теперь показывает, а
-                // не то, что мы отправили.
+                // Read the submission again so the confirmation reflects what Moodle now shows.
                 const after = await fetchSubmissionStatus(args.assignmentId, args.userId, opts);
                 const savedFeedback = selectAttempt(after, state.attempt).feedback;
                 const field = savedFeedback?.plugins?.find((p) => p.type === 'comments')?.editorfields?.[0];
@@ -256,7 +256,7 @@ export const gradingTools = {
                         : null,
                     gradedAt: isoTime(savedFeedback?.gradeddate ?? savedFeedback?.grade?.timemodified),
                     feedback: field ? htmlToText(field.text) || null : null,
-                    // Картинка на месте, если в сохранённом тексте есть ссылка на её файл.
+                    // Count an image as present if the saved text references its file.
                     images: images.map((i) => ({
                         name: i.name,
                         inFeedback: field?.text.includes(`/${i.name}`) ?? false,
@@ -445,7 +445,7 @@ export const gradingTools = {
                             detail: String(error),
                         };
                     }
-                    // Moodle мог применить запрос до разрыва связи. В любом случае читаем результат.
+                    // Moodle may have applied the request before the connection failed. Always read back the status.
                     let detail;
                     try {
                         await revertToDraft(assignmentId, userId, opts);
@@ -502,8 +502,8 @@ export const gradingTools = {
                 const opts = reqOpts(signal);
                 const status = await fetchSubmissionStatus(args.assignmentId, args.userId, opts);
                 const sub = requireSubmission(status, args.userId);
-                // Moodle переводит в черновик любую сдачу, даже уже черновик, и при этом
-                // пишет в журнал оценок; отказываем до записи.
+                // Moodle reverts any submission to draft and writes to the gradebook even
+                // if the submission is already a draft. Check its status before writing.
                 if (sub.status !== 'submitted') {
                     throw new Error(`Submission of participant ${args.userId} is "${sub.status}", not submitted: nothing to revert.`);
                 }

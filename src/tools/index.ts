@@ -1,6 +1,6 @@
 /**
- * Moodle Tools — barrel. Каждый экспорт-модуль описан категорией в
- * `scripts/tool-docs.mjs`; новый модуль без записи там роняет генератор.
+ * Barrel module for Moodle tools. Each tool module has a category in
+ * `scripts/tool-docs.mjs`. The generator fails if a new module lacks an entry.
  */
 
 import { assignmentsTools } from './assignments.js';

@@ -1,32 +1,32 @@
 /**
- * Chrome для `moodle-mcp-login`: поиск бинаря, запуск с отдельным профилем и
- * перехват редиректа `moodlemobile://` через Chrome DevTools Protocol.
+ * Finds the Chrome binary for `moodle-mcp-login`, launches it with a dedicated
+ * profile, and captures the `moodlemobile://` redirect via the Chrome DevTools Protocol.
  *
- * Почему браузер, а не форма логина из кода: вход на сайт может идти через
- * внешнего OAuth-провайдера с капчей, и проходит его человек. Код только
- * открывает окно и ждёт, когда Moodle отдаст токен, — ввод не автоматизируется.
+ * The user signs in through the browser because the site may use an external
+ * OAuth provider that requires a CAPTCHA. The code opens the window and waits
+ * for Moodle to return the token. The user handles all input.
  *
- * Отдельный профиль (`CHROME_PROFILE_DIR`) сохраняет cookies между логинами:
- * повторный вход часто проходит без ввода пароля. С основным профилем
- * пользователя CDP не работает (Chrome запрещает remote debugging на нём).
+ * The dedicated profile (`CHROME_PROFILE_DIR`) preserves cookies between
+ * logins, so the user can often sign in again without re-entering a password.
+ * Chrome blocks remote debugging on the user's default profile.
  */
 import { type ChildProcess } from 'node:child_process';
-/** Имена, под которыми Chrome/Chromium ищется в PATH, в порядке предпочтения. */
+/** Chrome and Chromium executable names to look for in PATH, in order of preference. */
 export declare const CHROME_CANDIDATES: readonly ['google-chrome-stable', 'google-chrome', 'chromium', 'chromium-browser'];
 export declare const CHROME_PROFILE_DIR: string;
-/** Бинарь Chrome: явный (MOODLE_CHROME) либо первый из CHROME_CANDIDATES в PATH. */
+/** Returns the binary specified by MOODLE_CHROME or the first executable in PATH matching CHROME_CANDIDATES in preference order. */
 export declare function findChrome(explicit: string | undefined, pathEnv?: string, canExecute?: (path: string) => boolean): string;
 /**
- * Разбор `DevToolsActivePort`: первая строка — порт, вторая — путь
- * WebSocket браузера. Chrome пишет файл, когда `--remote-debugging-port=0`
- * выбрал свободный порт.
+ * Parses `DevToolsActivePort`. The first line contains the port and the second
+ * contains the browser WebSocket path. Chrome writes the file after choosing
+ * an available port when launched with `--remote-debugging-port=0`.
  */
 export declare function parseDevToolsActivePort(text: string): {
     port: number;
     browserPath: string;
 };
 export declare function launchChrome(binary: string, profileDir: string): ChildProcess;
-/** Ждёт, пока Chrome напишет DevToolsActivePort в профиль. */
+/** Waits for Chrome to write DevToolsActivePort to the profile directory. */
 export declare function waitForDevToolsPort(profileDir: string, chrome: ChildProcess, timeoutMs: number): Promise<{
     port: number;
     browserPath: string;
@@ -42,15 +42,15 @@ interface CdpMessage {
     };
 }
 /**
- * URL-ы из событий CDP, в которых может оказаться редирект с токеном. Три
- * источника, потому что Chrome показывает переход на внешнюю схему
- * по-разному в зависимости от того, как Moodle его делает (302 или JS).
+ * Extracts URLs from CDP events that may contain the token redirect. Chrome
+ * reports navigation to an external URL scheme differently depending on whether
+ * Moodle redirects with an HTTP 302 response or JavaScript.
  */
 export declare function urlsFromCdpEvent(msg: CdpMessage): string[];
 /**
- * Подключается к браузеру по CDP, открывает `startUrl` в первой вкладке и
- * ждёт навигации на `moodlemobile://…` в любой вкладке (вход мог открыть
- * всплывающее окно). Возвращает URL редиректа.
+ * Connects to the browser via CDP, opens `startUrl` in the first tab, and
+ * waits for any tab to navigate to `moodlemobile://…` because the login flow
+ * may open a popup. Returns the redirect URL.
  */
 export declare function captureLaunchRedirect(opts: {
     wsUrl: string;

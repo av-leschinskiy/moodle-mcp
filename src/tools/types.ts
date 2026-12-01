@@ -1,31 +1,32 @@
 /**
- * Общий контракт описания MCP-тула.
+ * Shared contract for MCP tool definitions.
  *
- * Использовать через `defineTool({ ... })` для каждого тула — это связывает
- * `inputSchema` и тип `args` в `execute` через `z.infer`. Прежний паттерн
- * `satisfies Record<string, ToolDef<z.ZodTypeAny>>` НЕ связывает типы:
- * параметр `S` затирается до `ZodTypeAny`, и `args: any`.
+ * Use `defineTool({ ... })` for each tool so that `z.infer` derives the type
+ * of `args` in `execute` from `inputSchema`. The previous pattern,
+ * `satisfies Record<string, ToolDef<z.ZodTypeAny>>`, loses this relationship
+ * because `S` widens to `ZodTypeAny` and `args` has type `any`.
  */
 
 import type { CallOptions } from '../api/moodle-client.js';
 import type { z } from 'zod';
 
 export interface ToolAnnotations {
-  /** Тул только читает данные, не меняет состояние. Default: false. */
+  /** The tool reads data without changing state. Defaults to false. */
   readOnlyHint?: boolean;
-  /** Тул может выполнить destructive update (delete и т. п.). Default: false. */
+  /** The tool may perform a destructive update, such as deleting data. Defaults to false. */
   destructiveHint?: boolean;
-  /** Повторный вызов с теми же аргументами даёт тот же эффект. Default: false. */
+  /** Repeated calls with the same arguments have the same effect. Defaults to false. */
   idempotentHint?: boolean;
-  /** Тул взаимодействует с внешним миром (сеть, БД, файлы). Default: true. */
+  /** The tool interacts with external resources such as networks, databases, or files. Defaults to true. */
   openWorldHint?: boolean;
-  /** Человеко-читаемое название для UI. */
+  /** Human-readable title for display in the UI. */
   title?: string;
 }
 
 /**
- * `R` — тип результата `execute`. Выводится из реализации, поэтому тесты
- * читают поля ответа типизированно, а сервер видит `unknown`.
+ * `R` is the type of the result returned by `execute`. TypeScript infers it
+ * from the implementation, so tests can access typed response fields while
+ * the server sees `unknown`.
  */
 export interface ToolDef<
   S extends z.ZodTypeAny,
@@ -35,16 +36,17 @@ export interface ToolDef<
   description: string;
   inputSchema: S;
   /**
-   * Опциональная схема `structuredContent` ответа. SDK пробрасывает её
-   * в `tools/list` (JSON Schema) — хост видит типизированный контракт.
-   * Должна быть z.object(...).
+   * Optional schema for the response's `structuredContent`. The SDK includes
+   * it as JSON Schema in `tools/list` so the host can see the response type.
+   * Must be a `z.object(...)` schema.
    */
   outputSchema?: O;
   annotations?: ToolAnnotations;
   /**
-   * Не регистрировать тул в server.registerTool. Используется для эндпоинтов,
-   * которые ещё не покрыли или временно сломаны — файл остаётся, переключается
-   * одним флагом. Модель не видит disabled-тулы.
+   * Skip registration with `server.registerTool`. Use this flag for endpoints
+   * that are awaiting coverage or are temporarily broken. The tool definition
+   * stays in place and can be re-enabled by toggling the flag. Disabled tools
+   * are hidden from the model.
    */
   disabled?: boolean;
   execute(args: z.infer<S>, signal?: AbortSignal): Promise<R>;
@@ -57,11 +59,11 @@ export function defineTool<S extends z.ZodTypeAny, R, O extends z.ZodTypeAny = z
 }
 
 /**
- * Опции запроса для тула: сигнал отмены, если хост его дал.
+ * Builds request options with the host's cancellation signal, if provided.
  *
- * Нужен из-за `exactOptionalPropertyTypes` — просто `{ signal }` с
- * `signal: undefined` не проходит по типам, а тернарник копировался в каждый
- * вызов.
+ * With `exactOptionalPropertyTypes`, `{ signal }` fails type checking when
+ * `signal` can be `undefined`. This helper keeps each call site from having
+ * to repeat the same conditional expression.
  */
 export function reqOpts(signal?: AbortSignal): CallOptions | undefined {
   return signal ? { signal } : undefined;

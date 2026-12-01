@@ -1,6 +1,6 @@
 /**
- * Задания (mod_assign): список заданий курса, сдачи участников, одна сдача
- * целиком.
+ * Assignments (mod_assign): list course assignments, list participant submissions,
+ * and retrieve a single submission in full.
  */
 import { z } from 'zod';
 import type { CallOptions } from '../api/moodle-client.js';
@@ -151,8 +151,8 @@ export declare function gradingState(assignmentId: number, userId: number, selec
     feedback: string;
 };
 /**
- * Где живут комментарии к сдаче: контекст модуля курса (cmid) и сама сдача
- * (id записи сдачи, у групповой — сдачи группы).
+ * Locate submission comments using the course module context (cmid) and the
+ * submission record ID. For a group submission, use the group's submission record ID.
  */
 export declare function submissionCommentArea(assignmentId: number, submissionId: number, options?: CallOptions): Promise<{
     contextlevel: string;

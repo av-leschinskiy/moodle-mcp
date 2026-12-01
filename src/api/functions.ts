@@ -1,9 +1,9 @@
 /**
- * Функции веб-сервиса Moodle, которые зовут тулы.
+ * Moodle web service functions called by the tools.
  *
- * Единственный список имён в коде: тулы берут имена отсюда, а
- * `moodle_site_info` сверяет его с функциями, которые открывает токен, —
- * так видно, каких прав не хватает, до первого падения тула.
+ * All tools use the function names defined here. `moodle_site_info` compares
+ * this list with the functions available to the token so users can identify
+ * missing permissions before a tool call fails.
  */
 export const WS = {
   siteInfo: 'core_webservice_get_site_info',

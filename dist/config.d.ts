@@ -1,59 +1,61 @@
 /**
- * Единая точка конфигурации MCP-сервера.
+ * Central configuration for the MCP server.
  *
- * Все env-vars читаются здесь один раз на старте. Это даёт:
- *   1. Один stub для тестов вместо моков process.env в каждом модуле
- *   2. Документированный список переменных в одном месте
- *   3. Раннюю валидацию (плохой MOODLE_TIMEOUT → понятная ошибка, не NaN в fetch)
+ * Reading environment variables here once at startup lets tests stub the
+ * configuration without mocking process.env in each module. It also keeps
+ * the variable definitions and their documentation together. Startup validation
+ * reports an invalid MOODLE_TIMEOUT before a NaN timeout can reach fetch.
  */
 import { z } from 'zod';
 /**
- * Тот же разбор флага, но БЕЗ обращения к разобранному конфигу.
+ * Parses the debug flag directly from the environment using the same rules.
  *
- * Нужен обработчику ошибки старта в `index.ts`: конфиг там мог не пройти
- * валидацию, и `isDebug()` бросил бы повторно внутри catch.
+ * The startup error handler in `index.ts` needs this when configuration
+ * validation fails. Calling `isDebug()` would throw again inside the catch block.
  */
 export declare function isDebugRequested(rawValue?: string | undefined): boolean;
 /**
- * Каноническая форма адреса сайта: без завершающих слэшей.
+ * Returns the canonical site URL with trailing slashes removed.
  *
- * Moodle подписывает ответ launch.php как md5(wwwroot + passport), а wwwroot
- * хранится без слэша на конце. Адрес из env и адрес в файле токена сравниваются
- * тоже в этой форме — иначе `https://x/` и `https://x` считались бы разными
- * сайтами и требовали перелогина.
+ * Moodle signs the launch.php response with md5(wwwroot + passport) and stores
+ * wwwroot without a trailing slash. Comparing the URLs from the environment
+ * and the token file in this form ensures that `https://x/` and `https://x`
+ * identify the same site without requiring another login.
  */
 export declare function normalizeSiteUrl(url: string): string;
-/** Каталог с файлом токена и профилем Chrome для логина. */
+/** Directory containing the token file and the Chrome profile used for login. */
 export declare const CONFIG_DIR: string;
 /**
- * Схема окружения. `.describe()` каждого поля — источник таблиц «Конфигурация»
- * в README.md и «Environment» в AGENTS.md: их генерирует `scripts/env-docs.mjs`
- * (`npm run docs:env`), руками таблицы не править. Поэтому описание — одна
- * строка в терминах пользователя; всё, что длиннее, идёт в JSDoc рядом.
+ * Environment schema. `scripts/env-docs.mjs` (`npm run docs:env`) generates
+ * the Configuration table in README.md and the Environment table in AGENTS.md
+ * from each field's `.describe()` text. Make changes here to regenerate the
+ * tables. Keep each description to one user-facing line and put additional
+ * details in the adjacent JSDoc comment.
  */
 export declare const envSchema: z.ZodObject<{
     MOODLE_URL: z.ZodEffects<z.ZodString, string, string>;
     /**
-     * Формат `{"site","token","privatetoken"}`, права 0600. Пишет его
-     * `moodle-mcp-login`, читает сервер на каждый запрос — перелогин
-     * подхватывается без перезапуска хоста.
+     * `moodle-mcp-login` writes a JSON file with the fields `site`, `token`, and
+     * `privatetoken` and permissions 0600. The server reads it on every request,
+     * so a new login takes effect without restarting the host.
      */
     MOODLE_TOKEN_FILE: z.ZodDefault<z.ZodString>;
     /**
-     * Если задан — используется как есть, файл токена не читается и проверка
-     * сайта не делается: это ручной режим для CI и смок-прогонов.
+     * When set, the server uses this token directly and skips both the token
+     * file and the site check. CI jobs and smoke tests can use this override.
      */
     MOODLE_TOKEN: z.ZodOptional<z.ZodString>;
     MOODLE_TIMEOUT: z.ZodDefault<z.ZodNumber>;
     /**
-     * Нужен только `moodle-mcp-login`. Без него ищутся по PATH
-     * `CHROME_CANDIDATES` из `src/cli/chrome.ts`.
+     * Only `moodle-mcp-login` needs the Chrome binary override. When it is
+     * unset, the login command searches PATH for `CHROME_CANDIDATES` from
+     * `src/cli/chrome.ts`.
      */
     MOODLE_EDITOR_PORT: z.ZodDefault<z.ZodNumber>;
     MOODLE_CHROME: z.ZodOptional<z.ZodString>;
     /**
-     * Влияет на два канала: порог stderr-вывода и уровень `debug` в
-     * notifications хоста (см. `src/utils/logger.ts`).
+     * Controls the log threshold for stderr and whether the host receives log
+     * notifications at the `debug` level (see `src/utils/logger.ts`).
      */
     MOODLE_DEBUG: z.ZodDefault<z.ZodEffects<z.ZodBoolean, boolean, unknown>>;
 }, "strip", z.ZodTypeAny, {
@@ -75,12 +77,13 @@ export declare const envSchema: z.ZodObject<{
 }>;
 export type Config = z.infer<typeof envSchema>;
 /**
- * Чем заменить фактический default в документации, когда он зависит от машины
- * (`homedir()` подставил бы путь того, кто запустил генератор).
+ * Display values for machine-dependent defaults in generated documentation.
+ * Otherwise, `homedir()` would expose the home directory of whoever ran the
+ * generator.
  */
 export declare const ENV_DISPLAY_DEFAULTS: Partial<Record<keyof Config, string>>;
 export declare function getConfig(): Config;
 export declare function isDebug(): boolean;
-/** Сброс кэша (только для тестов). */
+/** Clears the cached configuration for tests only. */
 export declare function resetConfig(): void;
 //# sourceMappingURL=config.d.ts.map

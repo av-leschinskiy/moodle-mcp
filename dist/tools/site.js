@@ -1,5 +1,5 @@
 /**
- * Сайт и пользователь: кто я, какая версия Moodle, мои курсы.
+ * Site and user information: the current user, Moodle version, and enrolled courses.
  */
 import { z } from 'zod';
 import { WS } from '../api/functions.js';

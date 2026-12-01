@@ -1,12 +1,13 @@
 /**
- * Действия проверяющего, которые видит студент: оценка и отзыв, комментарий
- * к сдаче, возврат сдачи на доработку. Поэтому у каждого тула
- * `destructiveHint` и подтверждение хоста.
+ * Students can see the grader's changes to grades, feedback, submission comments,
+ * and submission status when work is returned for revision. Tools that make these
+ * changes set `destructiveHint` and require confirmation from the host.
  */
 import { z } from 'zod';
 /**
- * Проверка оценки по настройке задания до записи. Moodle сам выход за
- * максимум не отклоняет — значит, лишний ноль в оценке студент увидел бы.
+ * Validate the grade against the assignment's grading settings before saving.
+ * Moodle accepts grades above the maximum, so a student could see a grade
+ * entered with an extra zero.
  */
 export declare function validateGrade(gradeSetting: number, grade: number): void;
 export declare const gradingTools: {

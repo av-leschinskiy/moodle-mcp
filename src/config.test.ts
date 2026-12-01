@@ -15,11 +15,11 @@ afterEach(() => {
 });
 
 describe('getConfig', () => {
-  it('без MOODLE_URL не стартует', () => {
+  it('throws at startup when MOODLE_URL is missing', () => {
     expect(() => getConfig()).toThrow(/MOODLE_URL/);
   });
 
-  it('нормализует адрес и подставляет дефолты', () => {
+  it('normalizes the site URL and applies defaults', () => {
     process.env.MOODLE_URL = 'https://moodle.example.org/';
     const cfg = getConfig();
     expect(cfg.MOODLE_URL).toBe('https://moodle.example.org');
@@ -29,7 +29,7 @@ describe('getConfig', () => {
     expect(cfg.MOODLE_DEBUG).toBe(false);
   });
 
-  it('пустые строки считаются незаданными (так их подставляют MCP-реестры)', () => {
+  it('treats blank strings as unset, as MCP registries may supply them for unset variables', () => {
     process.env.MOODLE_URL = 'https://moodle.example.org';
     process.env.MOODLE_TIMEOUT = '';
     process.env.MOODLE_TOKEN = ' ';
@@ -37,13 +37,13 @@ describe('getConfig', () => {
     expect(getConfig().MOODLE_TOKEN).toBeUndefined();
   });
 
-  it('невалидный таймаут — понятная ошибка', () => {
+  it('names the timeout variable in the error when its value is invalid', () => {
     process.env.MOODLE_URL = 'https://moodle.example.org';
     process.env.MOODLE_TIMEOUT = 'abc';
     expect(() => getConfig()).toThrow(/MOODLE_TIMEOUT/);
   });
 
-  it('значение MOODLE_TOKEN не попадает в текст ошибки конфигурации', () => {
+  it('omits the value of MOODLE_TOKEN from the configuration error message', () => {
     process.env.MOODLE_URL = 'not-a-url';
     process.env.MOODLE_TOKEN = 'secret-env-token';
     expect(() => getConfig()).toThrow(/MOODLE_URL/);
@@ -56,7 +56,7 @@ describe('getConfig', () => {
 });
 
 describe('isDebugRequested', () => {
-  it('понимает 1/true/yes/on и не падает на прочем', () => {
+  it('recognizes 1/true/yes/on and handles other values without throwing', () => {
     expect(isDebugRequested('1')).toBe(true);
     expect(isDebugRequested('ON')).toBe(true);
     expect(isDebugRequested('false')).toBe(false);
