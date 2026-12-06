@@ -7,8 +7,8 @@
  * suffix means the build included source changes outside the Git index.
  */
 export declare const VERSION = "0.6.1";
-export declare const BASE_COMMIT = "be46ab8af315c031e656cdc9235e238e5078ba43";
-export declare const BASE_COMMIT_SHORT = "be46ab8";
+export declare const BASE_COMMIT = "777c7461e472519e8384ca9ea8542d485a4760ee";
+export declare const BASE_COMMIT_SHORT = "777c746";
 export declare const BUILD_DATE = "2026-12-06";
 export declare const PACKAGE_NAME = "@av-leschinskiy/moodle-mcp";
 //# sourceMappingURL=version.d.ts.map
