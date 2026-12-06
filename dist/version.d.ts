@@ -8,8 +8,8 @@
  * сборке были незакоммиченные правки, то есть dist мог разойтись с коммитом.
  */
 export declare const VERSION = "0.6.0";
-export declare const BASE_COMMIT = "0d79ce3d12fe53537d2e1ee534316ecc76d40ab0";
-export declare const BASE_COMMIT_SHORT = "0d79ce3";
-export declare const BUILD_DATE = "2026-11-28";
+export declare const BASE_COMMIT = "012b230797b7d8177e8e73264a494a9b870d8778";
+export declare const BASE_COMMIT_SHORT = "012b230";
+export declare const BUILD_DATE = "2026-12-06";
 export declare const PACKAGE_NAME = "@av-leschinskiy/moodle-mcp";
 //# sourceMappingURL=version.d.ts.map
