@@ -1,54 +1,59 @@
 ---
-title: Файлы в отзыве-комментарии Moodle
-description: Как Moodle принимает картинки внутри текста отзыва к заданию — черновик upload.php, форма оценки, @@PLUGINFILE@@ — и почему mod_assign_save_grade для этого не годится. Читать перед правкой записи отзыва с файлами
+title: Files in Moodle feedback comments
+description: How Moodle embeds images in assignment feedback using upload.php, the grading form, and @@PLUGINFILE@@ references. Read before changing how feedback with files is saved.
 tags: [moodle-api, grading]
 code: [src/api/moodle-client.ts, src/tools/grading.ts]
 ---
 
-## Контракт
+## Contract
 
-Картинка в отзыве плагина `assignfeedback_comments` — файл его области `feedback` у записи
-оценки. Текст отзыва ссылается на файл как `@@PLUGINFILE@@/<имя>`; при показе Moodle
-подставляет адрес файла. Файл попадает в область только из черновика пользователя: при
-сохранении плагин вызывает `file_postupdate_standard_editor`, и та переносит файлы черновика
-с `itemid` из данных редактора. Без `itemid` текст сохраняется как есть, а ссылка остаётся
-битой.
+An image in an `assignfeedback_comments` comment belongs to the grade record's
+`feedback` file area. The text references it as `@@PLUGINFILE@@/<filename>`, and
+Moodle substitutes the file URL when displaying the feedback. Files reach this area
+through the user's draft area. On save, the plugin calls `file_postupdate_standard_editor`,
+which transfers the draft files identified by the editor's `itemid`. Omitting `itemid`
+saves the text as supplied and leaves its file reference broken.
 
-- **Черновик** — `POST webservice/upload.php`, multipart: `token`, `itemid` (0 — новый
-  черновик), `filepath`, файл. Ответ — JSON-массив записей с `itemid` и `filename`; отказ по
-  файлу (размер, занятое имя) — элемент с `errortype`; исключение — объект `{error,
-  errorcode}`, как у AJAX-скриптов, а не `{exception}`, как у `server.php`. Параметр
-  `filearea` скрипт не читает: файл всегда ложится в `user/draft`. Имя проходит
-  `clean_param(PARAM_FILE)`.
-- **Право загрузки** — флаг `uploadfiles` сервиса, к которому выдан токен; при нуле
-  `upload.php` отвечает `accessexception` «Web service file upload must be enabled in
-  external service settings». Флаг и предел размера для пользователя отдаёт
-  `core_webservice_get_site_info` (`uploadfiles`, `usermaxuploadfilesize`). У встроенного
-  сервиса `moodle_mobile_app` флаг включён в его определении (`lib/db/services.php`).
-- **Запись с файлами** — `mod_assign_submit_grading_form`: `jsonformdata` — JSON-строка,
-  внутри которой строка формы в URL-кодировании (`grade`, `attemptnumber`,
-  `assignfeedbackcomments_editor[text|format|itemid]` и прочие поля формы оценки). Ответ —
-  список предупреждений; `couldnotsavegrade` «Form validation failed» означает, что форма
-  данные не приняла и ничего не записано.
+- **Draft upload.** Send a multipart `POST` to `webservice/upload.php` with `token`,
+  `itemid` (0 creates a new draft), `filepath`, and the file. The response is a JSON
+  array of records with `itemid` and `filename`. A per-file rejection, such as an
+  oversized file or a duplicate name, produces an entry with `errortype`. Exceptions
+  use the AJAX response shape `{error, errorcode}`. The REST endpoint `server.php`
+  uses `{exception}` for exceptions. The upload script ignores `filearea`, writes
+  files to `user/draft`, and cleans filenames with `clean_param(PARAM_FILE)`.
+- **Upload permission.** The service that issued the token must have its `uploadfiles`
+  flag enabled. If it is zero, `upload.php` returns `accessexception` with “Web service
+  file upload must be enabled in external service settings”.
+  `core_webservice_get_site_info` returns the flag and the user's size limit in
+  `uploadfiles` and `usermaxuploadfilesize`. The built-in `moodle_mobile_app` service
+  enables the flag in its definition in `lib/db/services.php`.
+- **Saving feedback with files.** Call `mod_assign_submit_grading_form` with
+  `jsonformdata`, a JSON string containing URL-encoded grading form data. The form
+  includes `grade`, `attemptnumber`, and the editor fields
+  `assignfeedbackcomments_editor[text|format|itemid]`. The call returns a list of
+  warnings. The `couldnotsavegrade` warning with “Form validation failed” means
+  Moodle rejected the form and saved nothing.
 
-## Поведение
+## Behavior
 
-- **`mod_assign_save_grade` файлы отзыва не принимает.** Структура
-  `plugindata[assignfeedbackcomments_editor]` описана только полями `text` и `format`
-  (`get_external_parameters` плагина, одинаково в 4.1–5.x), а лишний ключ `itemid` проверка
-  параметров отклоняет «Unexpected keys (itemid)».
-- **Картинка data-URI не выживает.** Текст при показе чистит HTMLPurifier, а схема `data:`
-  не входит в разрешённые: тег `<img>` пропадёт.
-- **Черновик заменяет файлы области.** Перенос синхронизирует область отзыва с черновиком:
-  картинки прежнего отзыва, которых нет в новом черновике, удаляются.
-- **Форма оценки строже `save_grade`:** она сама проверяет оценку по максимуму и шкале,
-  поля, которых нет в форме задания (оценивание по процессу, группа, попытки), молча
-  игнорирует, а без `sendstudentnotifications` уведомляет студента — как и `save_grade`.
-  Сессионный ключ для веб-сервиса не нужен: функция сама ставит `ignoresesskey`.
-- **Черновик невидим студенту** и живёт несколько дней: незавершённая загрузка следов в
-  задании не оставляет.
+- **Saving a grade through `mod_assign_save_grade`.** For Moodle 4.1 through 5.x,
+  the plugin's `get_external_parameters` defines only `text` and `format` in
+  `plugindata[assignfeedbackcomments_editor]`. Passing the draft `itemid` causes
+  parameter validation to fail with “Unexpected keys (itemid)”.
+- **Data URI images.** Moodle runs HTMLPurifier when displaying the text.
+  Its allowed schemes exclude `data:`, so it strips the `<img>` tag.
+- **Replacing attachments.** When Moodle transfers a draft, it synchronizes the
+  feedback file area with that draft. Previous feedback images missing from the new
+  draft are removed.
+- **Grading form validation.** The form validates the score against the maximum or
+  grading scale, which is stricter than `save_grade`. It silently ignores fields
+  absent from that assignment's form, such as marking workflow, group, or attempt
+  fields. Like `save_grade`, it notifies the student when `sendstudentnotifications`
+  is omitted. The web service function sets `ignoresesskey` itself, so the caller can
+  omit the session key.
+- **Draft visibility.** The draft remains invisible to the student and lasts for a few days. An interrupted upload leaves no trace in the assignment.
 
-## Как с ней работать
+## Integration
 
-Загрузка — `MoodleClient.uploadDraftFile`, запись — ветка с картинками в
-`moodle_save_grade`; модель возможности — [Картинки в отзыве](../features/feedback-images.md).
+`MoodleClient.uploadDraftFile` uploads the files. The image-handling branch of
+`moodle_save_grade` saves the feedback. See [Images in grading feedback](../features/feedback-images.md).

@@ -1,35 +1,35 @@
 /**
- * Клиент REST API веб-сервисов Moodle.
+ * REST client for Moodle web services.
  *
- * Все функции зовутся одинаково: POST `<site>/webservice/rest/server.php` с
- * `wstoken`, `wsfunction`, `moodlewsrestformat=json` и параметрами в
- * form-кодировании Moodle (`ids[0]=5`, `plugindata[x][text]=…`). Ошибку
- * функции Moodle отдаёт статусом 200 с телом `{exception, errorcode, message}` —
- * поэтому успех определяется по телу, а не по HTTP.
+ * Every function call sends a POST request to `<site>/webservice/rest/server.php`
+ * with `wstoken`, `wsfunction`, `moodlewsrestformat=json`, and Moodle-encoded
+ * form parameters (`ids[0]=5`, `plugindata[x][text]=…`). Moodle reports function
+ * errors with HTTP 200 and a body containing `{exception, errorcode, message}`,
+ * so the client checks the response body even when the HTTP request succeeds.
  *
- * Файлы сдач лежат за `<site>/webservice/pluginfile.php/…?token=`. Токен
- * живёт в URL запроса, поэтому всё, что уходит наружу (ошибки, логи, ответы
- * тулов), прогоняется через `scrub`.
+ * Submission files are served at `<site>/webservice/pluginfile.php/…?token=`.
+ * Because the request URL contains the token, all outgoing errors, logs, and
+ * tool responses pass through `scrub`.
  *
- * Ретраи — только для чтения (network/timeout/5xx/429). Вызов с
- * `mutation: true` не повторяется: оценка не должна записаться дважды.
+ * Only reads are retried after network errors, timeouts, or selected 5xx and
+ * 429 responses. Calls with `mutation: true` run once to avoid saving a grade twice.
  */
 export interface MoodleClientConfig {
-    /** wwwroot сайта без завершающего слэша. */
+    /** Site wwwroot without a trailing slash. */
     siteUrl: string;
-    /** Токен веб-сервиса; зовётся на каждый запрос. */
+    /** Retrieves the web service token for each request. */
     getToken: () => Promise<string>;
     timeoutMs?: number;
-    /** Повторы на transient-ошибках чтения. Default: 2. Шов для тестов. */
+    /** Number of retries for transient read failures. Defaults to 2 and can be overridden in tests. */
     retries?: number;
 }
 /**
- * Род ошибки:
- *  - `network` — сеть, таймаут;
- *  - `http` — HTTP не 2xx;
- *  - `parse` — тело не JSON;
- *  - `auth` — токен не принят (нужен перелогин);
- *  - `moodle` — функция вернула исключение (нет прав, неверный параметр…).
+ * Error categories
+ *  - `network` covers network failures and timeouts.
+ *  - `http` indicates an HTTP status outside the 2xx range.
+ *  - `parse` indicates an invalid JSON response body.
+ *  - `auth` indicates a rejected token that requires a new login.
+ *  - `moodle` indicates a function exception, such as insufficient permissions or an invalid parameter.
  */
 export type MoodleErrorKind = 'network' | 'http' | 'parse' | 'auth' | 'moodle';
 export declare class MoodleRequestError extends Error {
@@ -44,33 +44,32 @@ export declare class MoodleRequestError extends Error {
     });
 }
 /**
- * Вычищает токены из строки: параметры `token`/`wstoken`/`privatetoken` в URL
- * и формах, а
- * также конкретное значение токена, если оно известно, — на случай, если
- * Moodle процитирует его в тексте ошибки.
+ * Redacts `token`, `wstoken`, and `privatetoken` parameter values in URLs and
+ * form data. Also redacts a known token value wherever it appears, in case
+ * Moodle includes it in an error message.
  */
 export declare function scrub(text: string, token?: string): string;
-/** Скалярное значение параметра Moodle. Булевы уходят как 1/0 — так их ждёт PHP. */
+/** A scalar Moodle parameter. PHP expects boolean values as 1 or 0. */
 export type MoodleScalar = string | number | boolean;
 export type MoodleParams = {
     [key: string]: MoodleParamValue;
 };
 export type MoodleParamValue = MoodleScalar | null | undefined | MoodleParamValue[] | MoodleParams;
 /**
- * Разворачивает вложенные параметры в плоские пары формата Moodle:
- * `{ ids: [5, 6], data: { a: { text: 'x' } } }` →
- * `ids[0]=5`, `ids[1]=6`, `data[a][text]=x`.
- * `undefined`/`null` пропускаются: «не задано» у Moodle — отсутствие ключа.
+ * Flattens nested parameters into Moodle form entries. For example,
+ * `{ ids: [5, 6], data: { a: { text: 'x' } } }` becomes
+ * `ids[0]=5`, `ids[1]=6`, and `data[a][text]=x`.
+ * Omits `undefined` and `null` because Moodle treats an absent key as unset.
  */
 export declare function encodeParams(params: MoodleParams): [string, string][];
 export interface CallOptions {
     signal?: AbortSignal | undefined;
-    /** Вызов меняет данные: не ретраить. */
+    /** The call modifies data and must run at most once. */
     mutation?: boolean;
 }
 /**
- * Таймаут одной попытки скачивания. Отдельно от MOODLE_TIMEOUT: тот рассчитан
- * на JSON-ответы, а архив сдачи в десятки мегабайт законно качается дольше.
+ * Timeout for a single download attempt. MOODLE_TIMEOUT is intended for JSON
+ * responses. A submission archive of tens of megabytes can take longer to download.
  */
 export declare const DOWNLOAD_TIMEOUT_MS: number;
 export declare class MoodleClient {
@@ -80,35 +79,35 @@ export declare class MoodleClient {
     private readonly retries;
     private readonly passGrades;
     constructor(config: MoodleClientConfig);
-    /** Вызывает функцию веб-сервиса и возвращает разобранный JSON. */
+    /** Calls a web service function and returns the parsed JSON response. */
     call<T>(wsfunction: string, params?: MoodleParams, options?: CallOptions): Promise<T>;
-    /** Порог общий для участников. Видимость зависит от текущего токена. */
+    /** All participants share the same passing grade. Its visibility depends on the current token. */
     modulePassGrade(cmid: number, options?: CallOptions): Promise<number | undefined>;
     private callWithToken;
     /**
-     * Приводит ссылку на файл к форме, по которой его отдаёт веб-сервис:
-     * тот же сайт, `/webservice/pluginfile.php/…`, без токена. Ссылка из
-     * интерфейса (`/pluginfile.php/…`) переписывается — по ней без cookie
-     * сессии файл не отдают.
+     * Normalizes a file URL to the site's `/webservice/pluginfile.php/…` endpoint
+     * and removes the token. Rewrites Moodle UI links (`/pluginfile.php/…`)
+     * because those links require a session cookie to download the file.
      */
     normalizeFileUrl(fileUrl: string): URL;
     /**
-     * Открывает поток файла веб-сервиса. Ответ проверен: 2xx и не JSON-ошибка
-     * Moodle (её отдают вместо файла, например при чужом токене).
+     * Opens a file stream from the web service. Checks for a 2xx status and
+     * detects Moodle JSON errors returned in place of a file, for example when
+     * the request uses another user's token.
      */
     openFile(fileUrl: string, options?: CallOptions): Promise<{
         url: URL;
         response: Response;
     }>;
     /**
-     * Кладёт файл в черновую область пользователя токена
-     * (`webservice/upload.php`) и возвращает itemid черновика и имя, под которым
-     * Moodle сохранил файл. `itemid` 0 — новый черновик, иначе файл добавляется
-     * в уже созданный. Студент черновик не видит; к отзыву его привязывает
-     * последующая запись формы оценки.
+     * Uploads a file to the token owner's draft area via `webservice/upload.php`
+     * and returns the draft itemid and the filename Moodle assigned. An `itemid`
+     * of 0 creates a new draft. An existing itemid adds the file to that draft.
+     * The draft is hidden from the student. Saving the grading form later
+     * attaches the file to the feedback.
      *
-     * Токен уходит полем тела, не в URL. Повтора нет: второй раз тот же файл
-     * в тот же черновик Moodle не примет (`filenameexist`).
+     * The token travels in a form field. Uploads run once because Moodle rejects
+     * a second upload of the same file to the same draft (`filenameexist`).
      */
     uploadDraftFile(file: {
         name: string;
@@ -124,8 +123,9 @@ export declare class MoodleClient {
 }
 export declare function createMoodleClientFromConfig(): MoodleClient;
 /**
- * Клиент текущего контекста: ALS (per-server, `runWithClient` в server.ts) →
- * ленивый singleton для прямых вызовов `execute()` (смок-скрипт).
+ * Returns the per-server client set by `runWithClient` in server.ts through
+ * AsyncLocalStorage. Direct `execute()` calls from the smoke script fall back
+ * to a lazily initialized singleton.
  */
 export declare function getMoodleClient(): MoodleClient;
 export declare function runWithClient<T>(client: MoodleClient, fn: () => Promise<T>): Promise<T>;

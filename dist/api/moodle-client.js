@@ -1,18 +1,18 @@
 /**
- * Клиент REST API веб-сервисов Moodle.
+ * REST client for Moodle web services.
  *
- * Все функции зовутся одинаково: POST `<site>/webservice/rest/server.php` с
- * `wstoken`, `wsfunction`, `moodlewsrestformat=json` и параметрами в
- * form-кодировании Moodle (`ids[0]=5`, `plugindata[x][text]=…`). Ошибку
- * функции Moodle отдаёт статусом 200 с телом `{exception, errorcode, message}` —
- * поэтому успех определяется по телу, а не по HTTP.
+ * Every function call sends a POST request to `<site>/webservice/rest/server.php`
+ * with `wstoken`, `wsfunction`, `moodlewsrestformat=json`, and Moodle-encoded
+ * form parameters (`ids[0]=5`, `plugindata[x][text]=…`). Moodle reports function
+ * errors with HTTP 200 and a body containing `{exception, errorcode, message}`,
+ * so the client checks the response body even when the HTTP request succeeds.
  *
- * Файлы сдач лежат за `<site>/webservice/pluginfile.php/…?token=`. Токен
- * живёт в URL запроса, поэтому всё, что уходит наружу (ошибки, логи, ответы
- * тулов), прогоняется через `scrub`.
+ * Submission files are served at `<site>/webservice/pluginfile.php/…?token=`.
+ * Because the request URL contains the token, all outgoing errors, logs, and
+ * tool responses pass through `scrub`.
  *
- * Ретраи — только для чтения (network/timeout/5xx/429). Вызов с
- * `mutation: true` не повторяется: оценка не должна записаться дважды.
+ * Only reads are retried after network errors, timeouts, or selected 5xx and
+ * 429 responses. Calls with `mutation: true` run once to avoid saving a grade twice.
  */
 import { createHash } from 'node:crypto';
 import { WS } from './functions.js';
@@ -25,7 +25,7 @@ export class MoodleRequestError extends Error {
     wsfunction;
     errorcode;
     statusCode;
-    // Поля объявлены явно: tsconfig держит `erasableSyntaxOnly`.
+    // Declare fields explicitly because tsconfig enables `erasableSyntaxOnly`.
     constructor(kind, wsfunction, message, extra) {
         super(`${wsfunction}: ${message}`, { cause: extra?.cause });
         this.name = 'MoodleRequestError';
@@ -36,15 +36,14 @@ export class MoodleRequestError extends Error {
     }
 }
 /**
- * Коды исключений Moodle, означающие «токен не годится». Остальные коды —
- * обычные ошибки функции: перелогин их не лечит, и советовать его нельзя.
+ * Moodle exception codes that indicate an unusable token. Other codes report
+ * function errors that persist after login, so omit the login hint for those.
  */
 const AUTH_ERROR_CODES = new Set(['invalidtoken', 'expiredtoken']);
 /**
- * Вычищает токены из строки: параметры `token`/`wstoken`/`privatetoken` в URL
- * и формах, а
- * также конкретное значение токена, если оно известно, — на случай, если
- * Moodle процитирует его в тексте ошибки.
+ * Redacts `token`, `wstoken`, and `privatetoken` parameter values in URLs and
+ * form data. Also redacts a known token value wherever it appears, in case
+ * Moodle includes it in an error message.
  */
 export function scrub(text, token) {
     let out = text.replace(/((?:^|[^a-z0-9_])(?:ws|private)?token=)[^&\s"'<>\\]+/gi, '$1***');
@@ -53,10 +52,10 @@ export function scrub(text, token) {
     return out;
 }
 /**
- * Разворачивает вложенные параметры в плоские пары формата Moodle:
- * `{ ids: [5, 6], data: { a: { text: 'x' } } }` →
- * `ids[0]=5`, `ids[1]=6`, `data[a][text]=x`.
- * `undefined`/`null` пропускаются: «не задано» у Moodle — отсутствие ключа.
+ * Flattens nested parameters into Moodle form entries. For example,
+ * `{ ids: [5, 6], data: { a: { text: 'x' } } }` becomes
+ * `ids[0]=5`, `ids[1]=6`, and `data[a][text]=x`.
+ * Omits `undefined` and `null` because Moodle treats an absent key as unset.
  */
 export function encodeParams(params) {
     const out = [];
@@ -89,12 +88,12 @@ function isMoodleException(body) {
 const RETRIABLE_HTTP_CODES = new Set([429, 500, 502, 503, 504]);
 const BACKOFF_BASE_MS = 300;
 /**
- * Таймаут одной попытки скачивания. Отдельно от MOODLE_TIMEOUT: тот рассчитан
- * на JSON-ответы, а архив сдачи в десятки мегабайт законно качается дольше.
+ * Timeout for a single download attempt. MOODLE_TIMEOUT is intended for JSON
+ * responses. A submission archive of tens of megabytes can take longer to download.
  */
 export const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
-// JSON-файл и ошибка pluginfile могут иметь один MIME-тип. Читаем ограниченную
-// копию потока для диагностики, а получателю отдаём исходные байты.
+// A JSON file and a pluginfile error can have the same MIME type. Inspect a
+// bounded preview from a cloned stream so the caller receives the original bytes.
 async function fileErrorPreview(response) {
     if (!response.body)
         return '';
@@ -115,8 +114,8 @@ async function fileErrorPreview(response) {
         void reader.cancel().catch(() => { });
         reader.releaseLock();
     }
-    // Длинная диагностика Moodle начинается полем exception. Только для
-    // такого неоднозначного ответа разбираем JSON до конца.
+    // A long Moodle error starts with the exception field. Only this ambiguous
+    // prefix requires reading the entire JSON response for parsing.
     const prefix = new TextDecoder().decode(Buffer.concat(chunks, limit));
     if (/^\s*\{\s*"exception"\s*:/.test(prefix))
         return response.clone().text();
@@ -162,12 +161,12 @@ export class MoodleClient {
         this.timeoutMs = config.timeoutMs ?? 30_000;
         this.retries = config.retries ?? 2;
     }
-    /** Вызывает функцию веб-сервиса и возвращает разобранный JSON. */
+    /** Calls a web service function and returns the parsed JSON response. */
     async call(wsfunction, params = {}, options) {
         const token = await this.loadToken(wsfunction);
         return this.callWithToken(token, wsfunction, params, options);
     }
-    /** Порог общий для участников. Видимость зависит от текущего токена. */
+    /** All participants share the same passing grade. Its visibility depends on the current token. */
     async modulePassGrade(cmid, options) {
         options?.signal?.throwIfAborted();
         const token = await this.loadToken(WS.courseModule);
@@ -238,10 +237,9 @@ export class MoodleClient {
         return json;
     }
     /**
-     * Приводит ссылку на файл к форме, по которой его отдаёт веб-сервис:
-     * тот же сайт, `/webservice/pluginfile.php/…`, без токена. Ссылка из
-     * интерфейса (`/pluginfile.php/…`) переписывается — по ней без cookie
-     * сессии файл не отдают.
+     * Normalizes a file URL to the site's `/webservice/pluginfile.php/…` endpoint
+     * and removes the token. Rewrites Moodle UI links (`/pluginfile.php/…`)
+     * because those links require a session cookie to download the file.
      */
     normalizeFileUrl(fileUrl) {
         let url;
@@ -271,8 +269,9 @@ export class MoodleClient {
         return url;
     }
     /**
-     * Открывает поток файла веб-сервиса. Ответ проверен: 2xx и не JSON-ошибка
-     * Moodle (её отдают вместо файла, например при чужом токене).
+     * Opens a file stream from the web service. Checks for a 2xx status and
+     * detects Moodle JSON errors returned in place of a file, for example when
+     * the request uses another user's token.
      */
     async openFile(fileUrl, options) {
         const what = 'pluginfile';
@@ -316,14 +315,14 @@ export class MoodleClient {
         return { url, response };
     }
     /**
-     * Кладёт файл в черновую область пользователя токена
-     * (`webservice/upload.php`) и возвращает itemid черновика и имя, под которым
-     * Moodle сохранил файл. `itemid` 0 — новый черновик, иначе файл добавляется
-     * в уже созданный. Студент черновик не видит; к отзыву его привязывает
-     * последующая запись формы оценки.
+     * Uploads a file to the token owner's draft area via `webservice/upload.php`
+     * and returns the draft itemid and the filename Moodle assigned. An `itemid`
+     * of 0 creates a new draft. An existing itemid adds the file to that draft.
+     * The draft is hidden from the student. Saving the grading form later
+     * attaches the file to the feedback.
      *
-     * Токен уходит полем тела, не в URL. Повтора нет: второй раз тот же файл
-     * в тот же черновик Moodle не примет (`filenameexist`).
+     * The token travels in a form field. Uploads run once because Moodle rejects
+     * a second upload of the same file to the same draft (`filenameexist`).
      */
     async uploadDraftFile(file, itemid, options) {
         const what = 'upload';
@@ -358,14 +357,14 @@ export class MoodleClient {
             const status = response.ok ? '' : `HTTP ${response.status}: `;
             throw new MoodleRequestError(response.ok ? 'parse' : 'http', what, `${status}response is not JSON: ${scrub(text.slice(0, 200), token)}`, { statusCode: response.status });
         }
-        // Исключение upload.php приходит как у AJAX-скрипта: `{error, errorcode}`,
-        // а не `{exception, …}`, как у server.php.
+        // upload.php reports exceptions in the AJAX format `{error, errorcode}`.
+        // The server.php response uses `{exception, …}`.
         if (!Array.isArray(json)) {
             const body = (json ?? {});
             const errorcode = body.errorcode;
             const message = scrub(body.error ?? body.exception ?? 'unexpected response', token);
-            // accessexception здесь — чаще всего выключенная загрузка файлов у
-            // сервиса токена: перелогин её не лечит, подсказку про вход не даём.
+            // accessexception usually means file uploads are disabled for the token's
+            // web service. Signing in again cannot enable them, so omit the login hint.
             if (errorcode && errorcode !== 'accessexception' && AUTH_ERROR_CODES.has(errorcode)) {
                 throw new MoodleRequestError('auth', what, `${message} ${LOGIN_HINT}`, { errorcode });
             }
@@ -374,7 +373,7 @@ export class MoodleClient {
                 statusCode: response.status,
             });
         }
-        // Отказ по одному файлу (размер, имя занято) — элемент массива с errortype.
+        // Moodle sets errortype on the array entry if a file exceeds the size limit or its name is taken.
         const entry = json[0];
         if (!entry || entry.errortype || typeof entry.itemid !== 'number' || !entry.filename) {
             throw new MoodleRequestError('moodle', what, `${scrub(entry?.error ?? 'Moodle stored no file', token)} [${entry?.errortype ?? 'error'}]`, { errorcode: entry?.errortype });
@@ -420,8 +419,9 @@ export function createMoodleClientFromConfig() {
     });
 }
 /**
- * Клиент текущего контекста: ALS (per-server, `runWithClient` в server.ts) →
- * ленивый singleton для прямых вызовов `execute()` (смок-скрипт).
+ * Returns the per-server client set by `runWithClient` in server.ts through
+ * AsyncLocalStorage. Direct `execute()` calls from the smoke script fall back
+ * to a lazily initialized singleton.
  */
 export function getMoodleClient() {
     const fromAls = clientStorage.getStore();

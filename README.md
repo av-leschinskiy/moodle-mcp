@@ -25,8 +25,8 @@ The example below uses `https://moodle.example.org`; replace it with your Moodle
 address exactly as it appears in the browser (scheme, host, path; a trailing
 slash does not matter).
 
-1. Log in, once per machine and again whenever a tool returns a login error
-   ([Moodle login and server token](docs/features/login.md), in Russian):
+1. Log in once per machine. Repeat this step if a tool reports a login error.
+   See [Moodle login and server token](docs/features/login.md).
 
    ```bash
    MOODLE_URL=https://moodle.example.org npx -y -p @av-leschinskiy/moodle-mcp moodle-mcp-login
@@ -213,4 +213,4 @@ MOODLE_URL=… npm run smoke   # read-only tool chain against a live Moodle
 Build only with `npm run build`: `devDependencies` contain two compiler versions,
 [details](AGENTS.md#typescript). `dist/` is committed; the pre-commit hook builds
 and stages it, bumps the patch version and regenerates the tables above.
-Architecture and rules are in [AGENTS.md](AGENTS.md) (in Russian).
+Architecture and rules are in [AGENTS.md](AGENTS.md).

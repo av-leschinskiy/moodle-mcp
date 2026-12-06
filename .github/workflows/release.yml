@@ -1,5 +1,5 @@
-# Выпуск по тегу v<версия>: npm (trusted publishing, без токенов) и MCP Registry
-# (вход через OIDC GitHub). Порядок выпуска и разовая настройка npm — docs/runbooks/release.md.
+# Publish v<version> tags to npm and the MCP Registry through GitHub OIDC.
+# See docs/runbooks/release.md for the release procedure and initial npm setup.
 name: Release
 
 on:
@@ -10,7 +10,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     permissions:
-      id-token: write # OIDC для npm и MCP Registry
+      id-token: write # OIDC for npm and the MCP Registry
       contents: read
 
     steps:
@@ -21,41 +21,41 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
-      # Trusted publishing требует npm новее, чем идёт в комплекте с Node.
+      # Trusted publishing requires a newer npm than the version bundled with Node.
       - run: npm install -g npm@latest
 
-      - name: Тег совпадает с версией пакета
+      - name: Check that the tag matches the package version
         run: |
           test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME" \
-            || { echo "Тег $GITHUB_REF_NAME не совпадает с версией в package.json"; exit 1; }
+            || { echo "Tag $GITHUB_REF_NAME does not match the version in package.json"; exit 1; }
 
       - run: npm ci
 
-      # dist/ коммитится и публикуется как есть: пересборка перештамповала бы
-      # src/version.ts. Проверки (verify) сверяют таблицы и server.json с dist.
+      # Publish the committed dist/ as built. Rebuilding would restamp src/version.ts.
+      # verify checks that the tables and server.json agree with dist/.
       - run: npm run verify
 
-      # Повторный запуск (упал шаг Registry) не должен падать на уже опубликованной версии.
-      - name: Опубликовать в npm
+      # Allow a retry after a Registry failure when the npm publish has already succeeded.
+      - name: Publish to npm
         run: |
           if npm view "$(node -p 'require("./package.json").name')@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
-            echo "Версия ${GITHUB_REF_NAME#v} уже в npm — пропускаю"
+            echo "Version ${GITHUB_REF_NAME#v} is already on npm. Skipping publication."
           else
             npm publish
           fi
 
-      # npm обрабатывает пакет асинхронно, а Registry сверяет запись с версией в npm:
-      # без ожидания он отвечает «version not found».
-      - name: Дождаться версии в npm
+      # npm processes uploads asynchronously. Wait until the Registry can verify
+      # the package version on npm to avoid a “version not found” error.
+      - name: Wait for npm to list the package version
         run: |
           pkg="$(node -p 'require("./package.json").name')@${GITHUB_REF_NAME#v}"
           for _ in $(seq 60); do
             npm view "$pkg" version --prefer-online >/dev/null 2>&1 && exit 0
             sleep 10
           done
-          echo "$pkg не появился в npm за 10 минут"; exit 1
+          echo "$pkg was still unavailable on npm after 10 minutes"; exit 1
 
-      - name: Установить mcp-publisher
+      - name: Install mcp-publisher
         run: |
           curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.1/mcp-publisher_linux_amd64.tar.gz" \
             | tar xz mcp-publisher

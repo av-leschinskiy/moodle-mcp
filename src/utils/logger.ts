@@ -1,10 +1,11 @@
 /**
- * Логгер MCP-сервера. Все локальные логи идут в stderr — stdout зарезервирован
- * под протокол MCP (JSON-RPC). Любой console.log в stdout сломал бы транспорт.
+ * MCP server logger. All local logs go to stderr. The MCP transport reserves
+ * stdout for JSON-RPC messages, so a console.log call writing to stdout would
+ * break the transport.
  *
- * Дополнительно: если задекларирована capability `logging: {}` и установлен
- * server через `setLogServer`, события дублируются в хост через
- * `notifications/message` (MCP-протокол). Хост сам фильтрует по уровню.
+ * When the server declares the `logging: {}` capability and is registered
+ * through `setLogServer`, log events also go to the host through MCP
+ * `notifications/message` notifications. The host controls level filtering.
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -20,12 +21,13 @@ export function setLogServer(server: McpServer): void {
 }
 
 export function log(level: LogLevel, ...args: unknown[]): void {
-  // Два независимых канала с разными порогами.
+  // The two channels have independent log thresholds.
   //
-  // Хост: уровень выбирает он сам через `logging/setLevel` — SDK отбрасывает
-  // лишнее в sendLoggingMessage. Раньше `info` глушился здесь ещё до отправки,
-  // и хост не видел его, даже когда явно просил. Придерживаем только `debug`:
-  // это наш внутренний шум (по строке на HTTP-запрос), а не сигнал хосту.
+  // The host selects its level through `logging/setLevel`, and the SDK filters
+  // messages in sendLoggingMessage. This function used to suppress `info`
+  // before it reached the SDK, even when the host explicitly requested it.
+  // Only `debug` requires an explicit opt-in here because it produces a line
+  // of internal diagnostics for every HTTP request.
   if (mcpServer && (level !== 'debug' || isDebug())) {
     void mcpServer
       .sendLoggingMessage({
@@ -34,11 +36,11 @@ export function log(level: LogLevel, ...args: unknown[]): void {
         data: args.length === 1 ? args[0] : args,
       })
       .catch(() => {
-        // Транспорт ещё не connected или закрылся — stderr-копия уже ушла.
+        // The transport has yet to connect or has closed. Any stderr copy has already been written.
       });
   }
 
-  // stderr: порог по MOODLE_DEBUG, чтобы обычный запуск не сорил в терминал.
+  // MOODLE_DEBUG controls the stderr threshold to keep normal runs quiet.
   if ((level === 'info' || level === 'debug') && !isDebug()) return;
   console.error(`[${PACKAGE_NAME}][${level}]`, ...args);
 }

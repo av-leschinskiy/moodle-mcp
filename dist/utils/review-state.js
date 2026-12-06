@@ -1,7 +1,8 @@
 /**
- * Состояние разбора сдачи: что сейчас нужно от преподавателя. Чистая функция
- * над временами сдачи, оценки и комментариев; модель, крайние случаи и почему
- * так — атом docs/features/review-state.md.
+ * The review state indicates what the teacher needs to do about a submission.
+ * A pure function derives it from the submission status and the timestamps of
+ * edits, grades, feedback, and comments. See docs/features/review-state.md
+ * for the model, edge cases, and rationale.
  */
 export const REVIEW_STATES = [
     'new_submission',
@@ -14,14 +15,14 @@ export const REVIEW_STATES = [
     'graded',
     'not_submitted',
 ];
-/** Состояния, где ход за преподавателем. */
+/** States that require action from the teacher. */
 export const NEEDS_ATTENTION = [
     'new_submission',
     'resubmitted',
     'update_unreviewed',
     'student_comment',
 ];
-/** Незакрытая работа: ход за преподавателем или ждём студента. */
+/** Work that still requires action from the teacher or the student. */
 export const OPEN = [...NEEDS_ATTENTION, 'awaiting_student', 'rework'];
 function latest(times) {
     const valid = times.filter((t) => typeof t === 'number' && t > 0);
@@ -53,8 +54,9 @@ export function reviewState(input) {
                 return 'not_submitted';
         }
     })();
-    // Студент написал после последней реакции преподавателя — на сдачу, где ход
-    // был не за преподавателем. Новая работа и досылка и так требуют разбора.
+    // A student comment newer than any teacher response brings the submission
+    // back to the teacher's attention. New submissions and unreviewed updates
+    // already require review.
     const quiet = [
         'graded',
         'update_reviewed',

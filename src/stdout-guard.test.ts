@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PACKAGE_NAME } from './version.js';
 
 describe('stdout-guard', () => {
-  it('перенаправляет console.log в stderr с пометкой', async () => {
+  it('redirects console.log to stderr with a prefix', async () => {
     const original = console.log;
     const written: string[] = [];
     const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
@@ -12,12 +12,12 @@ describe('stdout-guard', () => {
 
     try {
       await import('./stdout-guard.js');
-      console.log('случайный вывод', 42);
+      console.log('unexpected output', 42);
 
-      expect(written.join('')).toContain(`[${PACKAGE_NAME}][stdout-guard] случайный вывод 42`);
+      expect(written.join('')).toContain(`[${PACKAGE_NAME}][stdout-guard] unexpected output 42`);
     } finally {
       spy.mockRestore();
-      // Перехват в проде необратим, но тестовому процессу консоль нужна дальше.
+      // The override is permanent in production, but the test process still needs the original console.log.
       console.log = original;
     }
   });

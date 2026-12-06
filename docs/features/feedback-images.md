@@ -1,48 +1,51 @@
 ---
-title: Картинки в отзыве
-description: Как moodle_save_grade вставляет локальные снимки экрана в текст отзыва, что проверяется до записи и почему с картинками оценка пишется формой оценки. Читать перед правкой параметра images и при отказе тула с картинками
+title: Images in grading feedback
+description: How moodle_save_grade embeds local screenshots, validates them before saving, and uses the grading form to attach files. Read before changing the images parameter or troubleshooting a rejected image.
 tags: [grading]
 code: [src/utils/feedback-images.ts, src/tools/grading.ts, src/api/moodle-client.ts]
 ---
 
-## Как устроено
+## How it works
 
-Параметр `images` у `moodle_save_grade` — локальные файлы, которые студент увидит внутри
-текста отзыва. В html и markdown картинка ставится ссылкой `@@PLUGINFILE@@/<имя файла>`,
-в plain и без ссылки — дописывается в конец отзыва. Имя в ссылке — имя файла на диске.
+The `images` parameter of `moodle_save_grade` takes local files that students will see
+inside their feedback. In HTML or Markdown, use `@@PLUGINFILE@@/<filename>` to place
+an image in the text. The filename must match the local file. The tool appends images
+to plain-text feedback and appends any images left unreferenced in HTML or Markdown.
 
-Порядок вызова: локальные проверки картинок и ссылок → проверка оценки по заданию →
-`core_webservice_get_site_info` (разрешена ли загрузка, предел размера) → загрузка всех
-файлов в один черновик → `mod_assign_submit_grading_form` с `itemid` черновика → чтение
-сдачи обратно. Ответ тула называет каждую картинку и есть ли ссылка на её файл в
-сохранённом отзыве. Без картинок запись идёт прежним путём, `mod_assign_save_grade`.
+1. Validate the local images and their references, then check the grade against the assignment.
+2. Call `core_webservice_get_site_info` to check whether uploads are enabled and read the size limit.
+3. Upload all images to a single draft area.
+4. Call `mod_assign_submit_grading_form` with the draft's `itemid`, then read the submission back.
 
-Механика Moodle, на которую это опирается, — [Файлы в отзыве-комментарии
-Moodle](../systems/moodle-feedback-files.md).
+The tool response names each image and reports whether the saved feedback references
+its file. Feedback without images uses `mod_assign_save_grade`.
+See [Files in Moodle feedback comments](../systems/moodle-feedback-files.md) for the
+underlying Moodle contract.
 
-## Инварианты
+## Invariants
 
-- **Читаются только явно переданные абсолютные пути** к обычным файлам; тип — PNG, JPEG,
-  GIF, WebP и по расширению, и по сигнатуре; размер и число картинок ограничены
-  константами в `src/utils/feedback-images.ts`.
-- **Имя файла — латиница, цифры, `.`, `_`, `-`, без повторов.** Такое имя Moodle сохраняет
-  без изменений и оно не требует кодирования в URL, поэтому ссылка в тексте совпадает с
-  файлом. Если Moodle всё же сохранил файл под другим именем — отказ до записи оценки.
-- **Ссылка `@@PLUGINFILE@@` на файл, которого нет среди картинок, — отказ** до любого
-  запроса: иначе студент увидел бы битую картинку.
-- **Ошибка загрузки любого файла обрывает вызов до записи оценки.** Черновик с уже
-  загруженными файлами студент не видит.
-- **Токен уходит в загрузку полем тела, не в URL**; ошибки загрузки проходят `scrub`.
-- **Тул остаётся с подтверждением хоста** (`destructiveHint`), описание говорит, что
-  студент увидит картинки.
+- The tool reads only explicitly supplied absolute paths to regular files. Both the
+  extension and file signature must identify PNG, JPEG, GIF, or WebP. The constants
+  in `src/utils/feedback-images.ts` limit file size and image count.
+- Filenames must be unique and use only ASCII letters, digits, periods, underscores,
+  and hyphens. These names survive Moodle's cleanup and can appear in URLs without
+  encoding. If Moodle returns a different name, the tool stops before saving the grade.
+- A reference to a file missing from `images` would leave a broken image in the
+  student's feedback. The tool rejects it before making any requests.
+- If any upload fails, the tool stops before saving the grade. Files already uploaded
+  to the draft remain invisible to the student.
+- The upload request carries the token in a body field. Upload errors pass through `scrub`.
+- The tool requests host confirmation (`destructiveHint`). Its description tells the
+  teacher that the student will see the images.
 
-## Почему так
+## Design rationale
 
-- **Форма оценки вместо `mod_assign_save_grade`:** только она передаёт плагину отзыва
-  `itemid` черновика, без которого файлы к отзыву не привязываются.
-- **Предел размера — `upload_max_filesize` PHP по умолчанию:** меньше него сайт не примет
-  ни при каких настройках Moodle, а снимок экрана в него укладывается. Файлы грузятся по
-  одному, поэтому общий предел запроса `post_max_size` не задевается.
-- **Проверка `uploadfiles` до загрузки:** отказ сервиса иначе пришёл бы как
-  `accessexception`, который клиент по остальным функциям толкует как «войдите заново», а
-  перелогин тут не помогает.
+- The grading form passes the draft `itemid` to the feedback plugin so it can attach
+  the files. `mod_assign_save_grade` accepts only feedback text and format.
+- The per-image limit matches PHP's default `upload_max_filesize`. PHP enforces its
+  own limit regardless of Moodle settings, and a screenshot can fit within it.
+  Uploading one file per request keeps the combined image size from hitting
+  `post_max_size`.
+- Checking `uploadfiles` up front distinguishes a disabled upload service from a login
+  problem. The service otherwise returns `accessexception`, which the client handles
+  for other operations by suggesting another login. Logging in again cannot enable uploads.

@@ -1,6 +1,6 @@
 /**
- * Переиспользуемые входные схемы тулов. Описание параметра живёт здесь, а не
- * копией в каждом туле: модель видит одно и то же определение везде.
+ * Shared input schemas for tools. Each parameter description is defined here
+ * so the model sees the same definition in every tool that uses it.
  */
 import { z } from 'zod';
 export const courseIdSchema = z

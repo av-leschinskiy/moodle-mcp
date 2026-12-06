@@ -21,7 +21,7 @@ interface GradeItem {
   gradeishidden?: boolean;
   gradeneedsupdate?: boolean;
 }
-// Moodle помечает результат в таблице журнала, даже если роль не видит числовой порог.
+// Moodle marks grades as passing or failing in the gradebook table even when the user's role cannot see the numeric threshold.
 async function reportedPassStates(courseId: number, userId: number, opts?: CallOptions) {
   const states = new Map<number, 'passed' | 'below_pass'>();
   type Row = { itemname?: { id?: string }; grade?: { class?: string } };

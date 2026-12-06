@@ -1,16 +1,13 @@
 #!/usr/bin/env node
-// Смоук по живому Moodle: цепочка тулов только на чтение.
+// Exercise read-only tools against a live Moodle site.
 //
 //   MOODLE_URL=https://moodle.example.org npm run smoke
 //
-// site_info → list_courses → list_assignments (первый курс с заданиями) →
-// list_submissions → list_pending_submissions (тот же курс) → get_submission
-// (первая сдача). Печатает только факт успеха и количества — ни имён, ни
-// текстов: в ответах личные данные студентов, а вывод смоука оседает в логах
-// и терминалах.
-//
-// Тул вызывается, только если у него `readOnlyHint` в annotations: станет
-// тул пишущим — смоук откажется его звать, а не поставит оценку.
+// Look up the site and courses, then select the first course with assignments.
+// For its first assignment, list submissions, check the course's pending queue,
+// and read the first submitted attempt. Logs and terminal history can persist,
+// so show only status and counts and omit student names and submitted content.
+// Check readOnlyHint on every call to guard against future changes to a tool.
 
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -21,7 +18,7 @@ const { allTools } = await import(pathToFileURL(resolve(repoRoot, 'dist/tools/in
 async function run(name, args) {
   const tool = allTools[name];
   if (tool?.annotations?.readOnlyHint !== true) {
-    throw new Error(`${name} не помечен readOnlyHint — смоук его не вызывает.`);
+    throw new Error(`The smoke test requires readOnlyHint on ${name}.`);
   }
   const parsed = tool.inputSchema.parse(args);
   return tool.execute(parsed);
@@ -33,39 +30,39 @@ function ok(name, detail) {
 
 try {
   const info = await run('moodle_site_info', {});
-  ok('moodle_site_info', `Moodle ${info.site.release ?? '?'}, недоступных функций: ${info.missingFunctions.length}`);
+  ok('moodle_site_info', `Moodle ${info.site.release ?? '?'}, unavailable functions: ${info.missingFunctions.length}`);
 
   const courses = await run('moodle_list_courses', {});
-  ok('moodle_list_courses', `курсов: ${courses.items.length}`);
+  ok('moodle_list_courses', `courses: ${courses.items.length}`);
 
   let assignment;
   let courseId;
   for (const course of courses.items) {
     const list = await run('moodle_list_assignments', { courseId: course.id });
     if (list.items.length > 0) {
-      ok('moodle_list_assignments', `заданий в курсе: ${list.items.length}`);
+      ok('moodle_list_assignments', `assignments in course: ${list.items.length}`);
       assignment = list.items[0];
       courseId = course.id;
       break;
     }
   }
   if (!assignment) {
-    console.error('—   заданий ни в одном курсе нет, дальше проверять нечего');
+    console.error('—   No courses contain assignments. Smoke test complete.');
     process.exit(0);
   }
 
   const subs = await run('moodle_list_submissions', { assignmentId: assignment.id });
   ok(
     'moodle_list_submissions',
-    `участников: ${subs.counts.participants}, сдали: ${subs.counts.submitted}, ` +
-      `ждут оценки: ${subs.counts.needsGrading}, оценено: ${subs.counts.graded}, ` +
-      `требуют внимания: ${subs.counts.needsAttention}`,
+    `participants: ${subs.counts.participants}, submitted: ${subs.counts.submitted}, ` +
+      `awaiting grading: ${subs.counts.needsGrading}, graded: ${subs.counts.graded}, ` +
+      `needing attention: ${subs.counts.needsAttention}`,
   );
 
   const pending = await run('moodle_list_pending_submissions', { courseId, status: 'open' });
   ok(
     'moodle_list_pending_submissions',
-    `заданий: ${pending.assignments}, незакрытых сдач по состояниям: ${JSON.stringify(pending.counts)}`,
+    `assignments: ${pending.assignments}, open submissions by status: ${JSON.stringify(pending.counts)}`,
   );
 
   const first = subs.items.find((s) => s.status === 'submitted');
@@ -73,8 +70,8 @@ try {
     const sub = await run('moodle_get_submission', { assignmentId: assignment.id, userId: first.userId });
     ok(
       'moodle_get_submission',
-      `текст: ${sub.onlineText ? 'есть' : 'нет'}, файлов: ${sub.files.length}, оценка: ${sub.grade.value === null ? 'нет' : 'есть'}, ` +
-        `комментариев: ${sub.comments === null ? 'недоступны' : sub.comments.length}`,
+      `online text: ${sub.onlineText ? 'present' : 'absent'}, files: ${sub.files.length}, grade: ${sub.grade.value === null ? 'absent' : 'present'}, ` +
+        `comments: ${sub.comments === null ? 'unavailable' : sub.comments.length}`,
     );
   }
 } catch (err) {

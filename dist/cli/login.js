@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 /**
- * `moodle-mcp-login` — получение токена веб-сервиса Moodle через вход в браузере.
+ * `moodle-mcp-login` obtains a Moodle web service token through a browser login.
  *
- * Что делает:
- *   1. Запускает Chrome с окном и отдельным профилем (`CHROME_PROFILE_DIR`),
- *      порт отладки выбирает сам Chrome (`--remote-debugging-port=0`).
- *   2. Открывает `<site>/admin/tool/mobile/launch.php` с новым passport.
- *   3. Ждёт, пока пользователь войдёт, — капчу и пароль вводит человек.
- *   4. Перехватывает редирект `moodlemobile://token=…`, проверяет подпись.
- *   5. Проверяет токен вызовом API и пишет файл токена (0600).
+ *   1. Opens a Chrome window with a dedicated profile (`CHROME_PROFILE_DIR`).
+ *      Chrome chooses its own debugging port (`--remote-debugging-port=0`).
+ *   2. Opens `<site>/admin/tool/mobile/launch.php` with a fresh passport.
+ *   3. Waits for the user to enter their password and complete any CAPTCHA.
+ *   4. Captures the `moodlemobile://token=…` redirect and verifies the signature.
+ *   5. Validates the token with an API call and writes it to a file with mode 0600.
  *
- * Токен не печатается ни при каком исходе — только «вошёл как <имя> на <сайт>».
+ * The token is never printed. On success, the command reports “Logged in as <name> on <site>”.
  *
- * Логика разнесена по `auth/launch.ts` (протокол) и `cli/chrome.ts` (браузер):
- * `main()` здесь исполняется на импорте, а тестируемые части живут отдельно.
+ * `main()` runs when this module is imported. The protocol logic in `auth/launch.ts`
+ * and the browser logic in `cli/chrome.ts` can be tested independently.
  */
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -23,9 +22,9 @@ import { buildLaunchUrl, newPassport, parseLaunchRedirect } from '../auth/launch
 import { writeToken } from '../auth/token-store.js';
 import { getConfig, normalizeSiteUrl } from '../config.js';
 import { captureLaunchRedirect, CHROME_PROFILE_DIR, findChrome, launchChrome, waitForDevToolsPort, } from './chrome.js';
-/** Сколько ждать входа пользователя. */
+/** How long to wait for the user to log in. */
 const LOGIN_TIMEOUT_MS = 10 * 60_000;
-/** Сколько ждать, пока Chrome откроет порт отладки. */
+/** How long to wait for Chrome to open its debugging port. */
 const CHROME_START_TIMEOUT_MS = 30_000;
 function clock(date) {
     return date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -35,7 +34,7 @@ async function main() {
     const site = cfg.MOODLE_URL;
     const binary = findChrome(cfg.MOODLE_CHROME);
     await mkdir(CHROME_PROFILE_DIR, { recursive: true, mode: 0o700 });
-    // Старый файл от прошлого запуска указал бы на мёртвый порт.
+    // A stale file from a previous run would point to a port Chrome no longer uses.
     await rm(join(CHROME_PROFILE_DIR, 'DevToolsActivePort'), { force: true });
     const chrome = launchChrome(binary, CHROME_PROFILE_DIR);
     const spawnError = new Promise((_resolve, reject) => {
@@ -57,8 +56,8 @@ async function main() {
         });
         await closeBrowser();
         const { token, privatetoken } = parseLaunchRedirect(redirect, site, passport);
-        // Токен пишем только проверенным: файл с нерабочим токеном хуже, чем
-        // его отсутствие, — сервер выдал бы невнятный invalidtoken.
+        // Validate the token before saving it. A file containing an unusable token
+        // would leave the server reporting a cryptic invalidtoken error.
         const client = new MoodleClient({
             siteUrl: site,
             getToken: async () => token,
@@ -81,7 +80,7 @@ async function main() {
     }
 }
 main().then(() => process.exit(0), (err) => {
-    // scrub — страховка: ни одна ветка выше токен в текст не кладёт.
+    // scrub is a safeguard. No code path above includes the token in an error message.
     const message = scrub(err instanceof Error ? err.message : String(err));
     process.stderr.write(`[moodle-mcp-login] Error: ${message}\n`);
     process.exit(1);

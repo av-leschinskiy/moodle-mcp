@@ -26,7 +26,7 @@ async function fileHash(url: string, opts?: CallOptions) {
   return hash.digest('hex');
 }
 
-// Один заменённый фрагмент между общими началом и концом.
+// Report the lines between the common prefix and suffix as a single replacement.
 function textChange(before: string | null, after: string | null) {
   if (before === after) return null;
   const a = before?.split('\n') ?? [],

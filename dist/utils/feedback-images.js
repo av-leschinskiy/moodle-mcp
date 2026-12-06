@@ -1,26 +1,26 @@
 /**
- * Текст отзыва для плагина комментариев и картинки внутри него.
+ * Feedback text and embedded images for the feedback comments plugin.
  *
- * Картинка отзыва — файл области `assignfeedback_comments/feedback`, на
- * который текст ссылается как `@@PLUGINFILE@@/<имя>`. Сюда файл попадает из
- * черновика пользователя при записи формы оценки, поэтому имя в тексте обязано
- * совпасть с именем загруженного файла буква в букву, иначе студент увидит
- * битую картинку.
+ * Moodle stores feedback images in the `assignfeedback_comments/feedback` file
+ * area. The text references each image as `@@PLUGINFILE@@/<filename>`. When
+ * the grading form is saved, Moodle moves the file here from the user's draft
+ * area. The filename in the text must match the uploaded filename exactly, or
+ * the student will see a broken image.
  */
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute } from 'node:path';
 import { escapeHtml, plainToHtml } from './format.js';
-/** Форматы текста Moodle (FORMAT_HTML, FORMAT_MARKDOWN). */
+/** Moodle text formats (FORMAT_HTML and FORMAT_MARKDOWN). */
 export const FORMAT_HTML = 1;
 export const FORMAT_MARKDOWN = 4;
 /**
- * Предел одной картинки — 2 МиБ. Это `upload_max_filesize` PHP по умолчанию:
- * меньше этого сайт не примет ни при каких настройках Moodle, а больше —
- * зависит от сайта. Снимок экрана 1920×1080 в PNG обычно укладывается в
- * 0,2–1,5 МиБ; что не влезает — обрезать или сохранить в JPEG.
+ * The per-image limit is 2 MiB, the default value of PHP's `upload_max_filesize`.
+ * Moodle settings cannot raise the PHP upload limit. Whether a site accepts
+ * larger files depends on its configuration. A 1920×1080 PNG screenshot is
+ * typically 0.2–1.5 MiB. Crop larger images or save them as JPEG.
  */
 export const MAX_FEEDBACK_IMAGE_BYTES = 2 * 1024 * 1024;
-/** Не больше пяти картинок: отзыв читает человек, а не галерею. */
+/** Limit feedback to five images so it stays easy to read. */
 export const MAX_FEEDBACK_IMAGES = 5;
 const IMAGE_TYPES = {
     '.png': {
@@ -42,16 +42,17 @@ function ascii(bytes, from, to) {
     return String.fromCharCode(...bytes.subarray(from, to));
 }
 /**
- * Имя файла, которое Moodle сохранит как есть и которое не надо кодировать в
- * URL: латиница, цифры, `.`, `_`, `-`. Кириллицу и пробелы `clean_param`
- * Moodle и кодирование ссылки обработали бы по-своему, и имя в тексте
- * разошлось бы с именем файла.
+ * Moodle preserves filenames made up of ASCII letters, digits, `.`, `_`, and
+ * `-`, and these characters need no URL encoding. Moodle's `clean_param` and
+ * URL encoding handle Cyrillic characters and spaces differently, so the name
+ * in the text could differ from the stored filename.
  */
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 /**
- * Читает и проверяет картинки до любого обращения к Moodle: только
- * абсолютные пути к обычным файлам, только PNG/JPEG/GIF/WebP по расширению и
- * по сигнатуре, не больше `MAX_FEEDBACK_IMAGE_BYTES`, имена без повторов.
+ * Reads and validates images before contacting Moodle. Each path must be
+ * absolute and point to a regular file. Both the extension and the file
+ * signature must identify the same supported format (PNG, JPEG, GIF, or WebP).
+ * Filenames must be unique, and each file must fit within `MAX_FEEDBACK_IMAGE_BYTES`.
  */
 export async function loadFeedbackImages(specs) {
     if (specs.length > MAX_FEEDBACK_IMAGES) {
@@ -79,7 +80,7 @@ export async function loadFeedbackImages(specs) {
             throw new Error(`Image "${name}" is ${info.size} bytes; allowed 1…${MAX_FEEDBACK_IMAGE_BYTES} (crop it or save as JPEG).`);
         }
         const data = new Uint8Array(await readFile(spec.path));
-        // Файл мог вырасти между stat и чтением.
+        // The file may have grown between the stat call and the read.
         if (data.byteLength > MAX_FEEDBACK_IMAGE_BYTES) {
             throw new Error(`Image "${name}" is larger than ${MAX_FEEDBACK_IMAGE_BYTES} bytes.`);
         }
@@ -91,10 +92,11 @@ export async function loadFeedbackImages(specs) {
 }
 const PLUGINFILE_REF = /@@PLUGINFILE@@\/([^"'\s<>)]+)/g;
 /**
- * Текст и формат для `assignfeedbackcomments_editor`. plain уходит HTML-ом
- * (абзацы по пустой строке), markdown и html — как есть. Картинка, на которую
- * текст не сослался (`@@PLUGINFILE@@/<имя>` в html и markdown), добавляется в
- * конец; ссылка на файл, которого нет среди картинок, — отказ до записи.
+ * Prepares the text and format for `assignfeedbackcomments_editor`. Converts
+ * plain text to HTML, using blank lines as paragraph breaks, and preserves
+ * Markdown and HTML input. Appends any image the text does not reference.
+ * In HTML and Markdown, each `@@PLUGINFILE@@/<filename>` reference must match
+ * an attached image or the function throws before anything is saved.
  */
 export function composeFeedback(feedback, format, images) {
     const names = new Set(images.map((i) => i.name));

@@ -1,35 +1,37 @@
 ---
-title: Нормы документации
-description: Как устроена документация docs — виды атомов по папкам, словарь тегов, проверка. Читать перед созданием или правкой любого документа
+title: Documentation conventions
+description: How docs organizes atoms by directory, defines tags, and validates documents. Read before creating or editing a document.
 tags: [docs]
 code: [scripts/docs-atoms.mjs, docs/_tags.json, docs/_template.md]
 ---
 
-## Правило
+## Rule
 
-Документ `docs/` — атом одного из четырёх видов. Вид задаёт папка, поле во frontmatter его
-не дублирует.
+Each document in `docs/` is an atom covering one subject. Its directory identifies its type.
+Leave the type out of the frontmatter.
 
-| Папка | Вид | Что несёт | Чего не несёт |
+| Directory | Type | Include | Omit |
 |---|---|---|---|
-| `docs/conventions/` | Конвенция | Правило работы или кода и короткое «почему» | Историю, альтернативы, пересказ кода |
-| `docs/features/` | Фича | Модель, инварианты и границы возможности сервера — то, чего нет в коде | Перечни функций, тулов и переменных: они в коде и сгенерированных таблицах README |
-| `docs/systems/` | Система | Контракт и поведение Moodle и других внешних систем | Наш код интеграции, кроме точки входа ссылкой |
-| `docs/runbooks/` | Кейс | Реакцию на класс ситуации — ошибку тула, отказ сайта — и повторяемую операцию вроде выпуска | Пошаговку под одну задачу |
+| `docs/conventions/` | Convention | A working or coding rule and a short rationale | History, alternatives, and descriptions of the implementation |
+| `docs/features/` | Feature | The model, invariants, and limits of a server feature that the code leaves implicit | Lists of functions, tools, and variables already available in the code and generated README tables |
+| `docs/systems/` | System | The contract and behavior of Moodle or another external system | Integration code beyond a link to its entry point |
+| `docs/runbooks/` | Runbook | How to handle a recurring situation, such as a tool error or a site rejecting a request, or carry out a repeatable operation such as a release | Instructions specific to a one-off task |
 
-В корне `docs/` лежат только словарь тегов `_tags.json` и шаблон `_template.md`. Новая папка
-верхнего уровня заводится правкой этой таблицы и списка папок в `scripts/docs-atoms.mjs`.
+The root of `docs/` contains only the tag vocabulary, `_tags.json`, and the template,
+`_template.md`. To introduce a top-level directory, update this table and the directory
+list in `scripts/docs-atoms.mjs`.
 
-Новый документ начинается с копии [шаблона](../_template.md), в которой остаётся скелет
-разделов одного вида. Общие нормы атома, поля frontmatter и словаря тегов — глобальный скилл
-`writing-doc-atoms`; здесь только проектное. Истории в атомах нет: она в `git log`.
+Start a document from the [template](../_template.md) and keep the sections for its type.
+The global `writing-doc-atoms` skill defines the common rules for atoms, frontmatter,
+and tag vocabularies. This document covers the project's conventions. Keep history in
+`git log`.
 
-Атом правится тем же коммитом, что и расходящийся с ним код. `AGENTS.md` и README ставят
-на атом ссылку, а не пересказывают его.
+Update an atom in the same commit as the code change that affects it. Link to the atom
+from `AGENTS.md` and the README so the explanation has one home.
 
-## Почему
+## Rationale
 
-Знание о сервере, которого не видно из кода, — почему вход устроен так, что нельзя
-нарушать, — иначе живёт в AGENTS.md и README и расходится с кодом. Проверку формы атомов
-`npm run docs:check` делает в pre-commit, поэтому расхождение со словарём и битый путь
-в `code:` не доходят до коммита.
+Atoms record decisions that the code cannot explain on its own, such as why login works
+the way it does and which guarantees it must preserve. Repeating these decisions in
+multiple documents lets them drift. The pre-commit hook runs `npm run docs:check` to
+validate the atom structure, tag vocabulary, and paths in `code:`.

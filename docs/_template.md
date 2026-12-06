@@ -1,49 +1,50 @@
 ---
-title: Шаблон документа
-description: Копировать при создании атома в docs и оставить скелет разделов одного вида
+title: Document template
+description: Copy this template when adding an atom to docs and keep the sections for the relevant document type
 tags: [docs]
 ---
 
-## Правило
+## Rule
 
-Конвенция. Как надо делать, утвердительно и без пересказа кода.
+Convention. State the rule directly. Leave implementation details in the code.
 
-## Почему
+## Rationale
 
-Конвенция. Одна–три фразы о причине правила.
+Convention. Explain the reason for the rule in one to three sentences.
 
-## Как устроено
+## How it works
 
-Фича. Модель и границы, которых не видно из кода; канон — ссылкой или в `code:`.
+Feature. Explain the model and its boundaries where the code leaves them implicit.
+Link to the authoritative source or include its path in `code:`.
 
-## Инварианты
+## Invariants
 
-Фича. Что выполняется всегда и что сломается при нарушении.
+Feature. Describe what must always hold and what breaks if it changes.
 
-## Почему так
+## Design rationale
 
-Фича. Причина устройства, без которой решение выглядит ошибкой.
+Feature. Explain the reason behind a design choice that might otherwise look like a mistake.
 
-## Контракт
+## Contract
 
-Система. Что она принимает и отдаёт и на каких условиях.
+System. Describe the inputs, outputs, and conditions for using the system.
 
-## Поведение
+## Behavior
 
-Система. Как она ведёт себя на деле, включая расхождения с документацией владельца.
+System. Describe what happens in practice, including any differences from the system owner's documentation.
 
-## Как с ней работать
+## Integration
 
-Система. Точка входа нашего кода ссылкой и приёмы, которых нет в коде.
+System. Link to the entry point in our code and explain any techniques the code leaves implicit.
 
-## Симптом
+## Symptoms
 
-Кейс. Как выглядит ситуация — ошибка тула, отказ сайта, обращение.
+Runbook. Describe how to recognize the situation, such as a tool error, a site rejecting a request, or a support request.
 
-## Диагностика
+## Diagnosis
 
-Кейс. Как подтвердить причину.
+Runbook. Explain how to confirm the cause.
 
-## Действия
+## Actions
 
-Кейс. Что делать по каждой подтверждённой причине.
+Runbook. Give the steps to take for each confirmed cause.

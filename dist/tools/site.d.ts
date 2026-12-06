@@ -1,5 +1,5 @@
 /**
- * Сайт и пользователь: кто я, какая версия Moodle, мои курсы.
+ * Site and user information: the current user, Moodle version, and enrolled courses.
  */
 import { z } from 'zod';
 import type { CallOptions } from '../api/moodle-client.js';
@@ -14,9 +14,9 @@ interface SiteInfoResponse {
     functions?: {
         name: string;
     }[];
-    /** 1 — сервис токена разрешает загрузку файлов (`webservice/upload.php`). */
+    /** A value of 1 means the token's service allows file uploads via `webservice/upload.php`. */
     uploadfiles?: number;
-    /** Предел размера загружаемого файла для пользователя, байты; -1 — без предела. */
+    /** Maximum file size the user can upload, in bytes. A value of -1 means there is no limit. */
     usermaxuploadfilesize?: number;
 }
 export declare function fetchSiteInfo(options?: CallOptions): Promise<SiteInfoResponse>;

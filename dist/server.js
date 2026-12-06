@@ -8,9 +8,9 @@ import { getConfig } from './config.js';
 import { allTools } from './tools/index.js';
 import { log, setLogServer } from './utils/logger.js';
 import { VERSION, BASE_COMMIT_SHORT, BUILD_DATE, PACKAGE_NAME } from './version.js';
-// Подмешивается в системный промпт модели хостом. Должно быть компактно —
-// каждый токен идёт в КАЖДЫЙ запрос. Конкретику по параметрам пишем в
-// .describe() Zod-схем.
+// The host adds these instructions to the model's system prompt. Keep them short
+// because every token is sent with every request. Put parameter details in the
+// Zod schemas using .describe().
 const SERVER_INSTRUCTIONS = [
     'Moodle MCP server for teachers: courses, assignments (mod_assign), student submissions, grading.',
     '',
@@ -27,10 +27,10 @@ const SERVER_INSTRUCTIONS = [
     'the action and its text.',
 ].join('\n');
 /**
- * Потолок на текстовый блок ответа. Спека просит дублировать
- * `structuredContent` сериализованным JSON в TextContent, и именно его хосты
- * кладут в контекст модели; список участников большого курса легко съедает
- * окно. Текст режем, `structuredContent` оставляем полным.
+ * Maximum length of the response's text block. The MCP specification recommends
+ * including `structuredContent` as serialized JSON in TextContent. Hosts put
+ * that text in the model's context, and a large course roster can fill the
+ * context window. Truncate the text while keeping `structuredContent` complete.
  */
 const MAX_TEXT_CHARS = 100_000;
 function capText(text) {
@@ -47,16 +47,16 @@ function titleFromName(name) {
     return `Moodle · ${name.replace(/^moodle_/, '').replace(/_/g, ' ')}`;
 }
 /**
- * Результат тула → объект для `structuredContent` с вычищенными токенами.
+ * Converts a tool result to a `structuredContent` object with tokens redacted.
  *
- * Последний рубеж: клиент и тулы токен в ответ не кладут, но ответ Moodle мог
- * процитировать ссылку с `token=` (в тексте сдачи, в описании задания), и
- * наружу она уйти не должна. `scrub` не трогает кавычки, поэтому JSON после
- * замены остаётся валидным.
+ * This is the final redaction step. Neither the client nor the tools add tokens
+ * to responses, but Moodle may include a URL containing `token=` in submission
+ * text or an assignment description. Redact the token before returning the
+ * result. `scrub` preserves quotation marks, so the JSON remains valid.
  */
 function toStructured(result) {
     const safe = JSON.parse(scrub(JSON.stringify(result ?? null)));
-    // MCP-спека требует, чтобы structuredContent был JSON-object (record).
+    // The MCP specification requires structuredContent to be a JSON object (record).
     if (Array.isArray(safe))
         return { items: safe };
     if (safe && typeof safe === 'object')
@@ -64,7 +64,7 @@ function toStructured(result) {
     return { value: safe };
 }
 export function createServer(options) {
-    // Единственный способ инъекции — ALS через runWithClient ниже.
+    // runWithClient below injects the client exclusively through AsyncLocalStorage.
     const serverClient = options?.client ?? createMoodleClientFromConfig();
     const server = new McpServer({ name: PACKAGE_NAME, version: `${VERSION}+${BASE_COMMIT_SHORT}`, title: 'Moodle' }, {
         capabilities: { tools: {}, logging: {} },
@@ -116,15 +116,15 @@ export function createServer(options) {
     return server;
 }
 export async function runServer() {
-    // Конфиг читаем до создания сервера: невалидный env должен остановить старт,
-    // а не всплыть первым же вызовом тула. Код выхода решает `src/index.ts`.
+    // Validate the environment before creating the server so configuration errors
+    // stop startup before any tool is called. `src/index.ts` sets the exit code.
     getConfig();
     const server = createServer();
     const transport = new StdioServerTransport();
     await server.connect(transport);
     log('info', `Moodle MCP server started v${VERSION}+${BASE_COMMIT_SHORT} (built ${BUILD_DATE})`);
-    // Обработчик синхронный: async-функция в `process.on` превратила бы отказ
-    // `close()` в unhandled rejection и код выхода runtime-краха.
+    // Keep the signal handler synchronous. An async handler passed to `process.on`
+    // could leave a `close()` rejection unhandled and trigger the runtime crash exit code.
     const shutdown = () => {
         void server
             .close()

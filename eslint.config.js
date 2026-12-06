@@ -11,10 +11,10 @@ export default tseslint.config(
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
-      // Типизированный анализ: без него не работают правила про промисы, а в
-      // проекте есть намеренные `void promise` (logger, login) — именно они и
-      // страхуют, что где-то ещё промис не потеряется молча. Проект указан
-      // явно: tsconfig.typecheck.json включает тесты, основной их исключает.
+      // Promise rules require type information. Explicit void expressions in the
+      // logger and login mark promises intentionally left unawaited and allow
+      // the linter to catch accidental omissions elsewhere. The typecheck
+      // configuration includes tests as well as production code.
       parserOptions: {
         project: ['./tsconfig.typecheck.json'],
         tsconfigRootDir: import.meta.dirname,
@@ -28,11 +28,10 @@ export default tseslint.config(
       '@typescript-eslint/consistent-type-imports': 'warn',
       '@typescript-eslint/no-explicit-any': 'warn',
 
-      // Берём не весь recommendedTypeChecked, а то, что ловит реальные ошибки
-      // в асинхронном коде. Осознанно НЕ включены:
-      //   • no-unsafe-* — ответы Moodle типизированы как unknown, шум на каждом туле;
-      //   • require-await — `execute` обязан быть async по контракту ToolDef
-      //     (и моки в тестах тоже), поэтому правило ловит контракт, а не ошибки.
+      // Enable the type-aware rules that catch asynchronous programming errors.
+      // Moodle responses are typed as unknown, so no-unsafe-* would flag every
+      // tool. The ToolDef contract requires async execute methods, including
+      // test doubles, so require-await would flag valid implementations.
       '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/no-misused-promises': 'error',
       '@typescript-eslint/await-thenable': 'error',

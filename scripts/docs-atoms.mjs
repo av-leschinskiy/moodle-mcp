@@ -1,12 +1,9 @@
 #!/usr/bin/env node
-// Проверяет атомы docs/ по нормам docs/conventions/documentation.md:
-// атом лежит в известной папке, у него frontmatter с title, description и tags,
-// теги — из словаря docs/_tags.json, пути из code: существуют.
+// Validate documentation atoms against docs/conventions/documentation.md.
+// Each atom belongs in a directory for its kind. Its frontmatter must include
+// a title, description and known tags, and every path in code must exist.
 //
-//   node scripts/docs-atoms.mjs   — exit 1 и список нарушений, если они есть
-//
-// Зачем: словарь тегов и пути в code: — второе место для фактов, которые живут
-// в коде; без проверки они молча расходятся с ним.
+//   node scripts/docs-atoms.mjs   Report violations and exit with code 1 if any exist.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -15,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const docsDir = join(repoRoot, 'docs');
 
-// Папки видов атомов; в корне docs/ — только служебные файлы.
+// Each kind has its own directory. Only the template and tag vocabulary live at the root.
 const KIND_DIRS = ['conventions', 'features', 'systems', 'runbooks'];
 const ROOT_FILES = ['_tags.json', '_template.md'];
 
@@ -30,7 +27,7 @@ function listMarkdown(dir) {
   });
 }
 
-/** Значения frontmatter в одну строку; списки `[a, b]` — массивом. */
+/** Read single-line frontmatter values, including lists in the form [a, b]. */
 function parseFrontmatter(text) {
   const match = /^---\n([\s\S]*?)\n---\n/.exec(text);
   if (!match) return null;
@@ -53,9 +50,9 @@ function parseFrontmatter(text) {
 for (const name of readdirSync(docsDir)) {
   const path = join(docsDir, name);
   if (statSync(path).isDirectory()) {
-    if (!KIND_DIRS.includes(name)) errors.push(`docs/${name}/: папка не из видов атомов`);
+    if (!KIND_DIRS.includes(name)) errors.push(`docs/${name}/: unknown documentation directory`);
   } else if (!ROOT_FILES.includes(name)) {
-    errors.push(`docs/${name}: в корне docs/ только ${ROOT_FILES.join(', ')}`);
+    errors.push(`docs/${name}: only ${ROOT_FILES.join(', ')} belong at the docs/ root`);
   }
 }
 
@@ -63,23 +60,23 @@ for (const path of listMarkdown(docsDir)) {
   const rel = relative(repoRoot, path);
   const fm = parseFrontmatter(readFileSync(path, 'utf8'));
   if (!fm) {
-    errors.push(`${rel}: нет frontmatter`);
+    errors.push(`${rel}: missing frontmatter`);
     continue;
   }
   for (const key of ['title', 'description', 'tags']) {
-    if (!fm[key] || fm[key].length === 0) errors.push(`${rel}: нет поля ${key}`);
+    if (!fm[key] || fm[key].length === 0) errors.push(`${rel}: missing ${key} field`);
   }
   for (const tag of fm.tags ?? []) {
-    if (!tags.has(tag)) errors.push(`${rel}: тег «${tag}» не из docs/_tags.json`);
+    if (!tags.has(tag)) errors.push(`${rel}: tag "${tag}" is missing from docs/_tags.json`);
   }
   for (const codePath of fm.code ?? []) {
-    if (!existsSync(join(repoRoot, codePath))) errors.push(`${rel}: в code: нет пути ${codePath}`);
+    if (!existsSync(join(repoRoot, codePath))) errors.push(`${rel}: path in code field does not exist: ${codePath}`);
   }
 }
 
 if (errors.length > 0) {
   console.error(
-    `docs-atoms: ${errors.length} нарушений\n${errors.map((e) => `  ${e}`).join('\n')}`,
+    `docs-atoms: ${errors.length} validation errors\n${errors.map((e) => `  ${e}`).join('\n')}`,
   );
   process.exit(1);
 }

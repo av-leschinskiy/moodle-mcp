@@ -1,7 +1,7 @@
 {
-  // Полный typecheck: весь src ВКЛЮЧАЯ тесты и src/testing (основной tsconfig их исключает,
-  // чтобы не тащить в dist). Без этого ошибка в моке всплывёт только в
-  // рантайме vitest. Эмита нет — артефакты собирает основной конфиг.
+  // Type-check all of src, including tests and src/testing, to catch errors in
+  // mocks before Vitest runs. The main configuration excludes those files from
+  // dist and handles all emitted output.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,

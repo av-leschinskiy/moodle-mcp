@@ -1,20 +1,20 @@
 /**
- * Общий контракт описания MCP-тула.
+ * Shared contract for MCP tool definitions.
  *
- * Использовать через `defineTool({ ... })` для каждого тула — это связывает
- * `inputSchema` и тип `args` в `execute` через `z.infer`. Прежний паттерн
- * `satisfies Record<string, ToolDef<z.ZodTypeAny>>` НЕ связывает типы:
- * параметр `S` затирается до `ZodTypeAny`, и `args: any`.
+ * Use `defineTool({ ... })` for each tool so that `z.infer` derives the type
+ * of `args` in `execute` from `inputSchema`. The previous pattern,
+ * `satisfies Record<string, ToolDef<z.ZodTypeAny>>`, loses this relationship
+ * because `S` widens to `ZodTypeAny` and `args` has type `any`.
  */
 export function defineTool(def) {
     return def;
 }
 /**
- * Опции запроса для тула: сигнал отмены, если хост его дал.
+ * Builds request options with the host's cancellation signal, if provided.
  *
- * Нужен из-за `exactOptionalPropertyTypes` — просто `{ signal }` с
- * `signal: undefined` не проходит по типам, а тернарник копировался в каждый
- * вызов.
+ * With `exactOptionalPropertyTypes`, `{ signal }` fails type checking when
+ * `signal` can be `undefined`. This helper keeps each call site from having
+ * to repeat the same conditional expression.
  */
 export function reqOpts(signal) {
     return signal ? { signal } : undefined;

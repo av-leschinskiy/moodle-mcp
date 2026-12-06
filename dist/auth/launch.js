@@ -1,21 +1,21 @@
 /**
- * Протокол выдачи токена мобильного сервиса Moodle через `launch.php`.
+ * Token issuance protocol for the Moodle mobile service via `launch.php`.
  *
- * Мобильное приложение открывает в браузере
- * `<site>/admin/tool/mobile/launch.php?service=…&passport=…&urlscheme=…`.
- * После входа пользователя Moodle редиректит на
- * `<urlscheme>://token=<base64>`, где base64 раскрывается в
- * `signature:::token:::privatetoken`, а signature = md5(wwwroot + passport).
- * Подпись доказывает, что ответ выдан нашим сайтом на наш passport, а не
- * подсунут чужой страницей.
+ * The mobile app opens
+ * `<site>/admin/tool/mobile/launch.php?service=…&passport=…&urlscheme=…`
+ * in the browser. After the user signs in, Moodle redirects the browser to
+ * `<urlscheme>://token=<base64>`. The base64 payload decodes to
+ * `signature:::token:::privatetoken`, where signature = md5(wwwroot + passport).
+ * The signature check ties the response to the expected site and passport
+ * to guard against redirects supplied by another page.
  *
- * Модуль чистый (без сети и браузера) — его разбор покрыт тестами, а
- * `cli/login.ts` только перехватывает URL и зовёт эти функции.
+ * This module runs independently of the browser and network. Tests cover
+ * redirect parsing. `cli/login.ts` intercepts the URL and calls these functions.
  */
 import { createHash, randomBytes } from 'node:crypto';
-/** Сервис веб-API, который открывает мобильное приложение Moodle. */
+/** Moodle web service used by the mobile app. */
 export const MOBILE_SERVICE = 'moodle_mobile_app';
-/** Схема редиректа. Браузер её не обработает — мы перехватим навигацию. */
+/** Redirect scheme. The login flow intercepts navigation before the browser handles it. */
 export const URL_SCHEME = 'moodlemobile';
 export function newPassport() {
     return randomBytes(16).toString('hex');
@@ -32,14 +32,14 @@ export function launchSignature(site, passport) {
         .update(site + passport)
         .digest('hex');
 }
-/** Похоже ли это на редирект с токеном — для фильтра событий браузера. */
+/** Filters browser events for URLs that might be token redirects. */
 export function isLaunchRedirect(url) {
     return url.startsWith(`${URL_SCHEME}://`);
 }
 /**
- * Разбирает `moodlemobile://token=<base64>` и проверяет подпись.
+ * Parses `moodlemobile://token=<base64>` and verifies the signature.
  *
- * Ошибки не цитируют вход: в нём токен.
+ * Error messages omit the input URL because it contains the token.
  */
 export function parseLaunchRedirect(url, site, passport) {
     const prefix = `${URL_SCHEME}://token=`;
@@ -47,12 +47,12 @@ export function parseLaunchRedirect(url, site, passport) {
         throw new Error('Moodle redirect does not contain a token.');
     }
     let payload = url.slice(prefix.length);
-    // Браузер мог процентно-закодировать `=` паддинга base64.
+    // The browser may have percent-encoded the `=` characters used for base64 padding.
     try {
         payload = decodeURIComponent(payload);
     }
     catch {
-        // Невалидная %-последовательность — оставляем как есть, base64 скажет сам.
+        // On an invalid percent escape, pass the original payload to the base64 decoder.
     }
     const parts = Buffer.from(payload, 'base64').toString('utf8').split(':::');
     const [signature, token, privatetoken] = parts;

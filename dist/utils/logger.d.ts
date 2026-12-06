@@ -1,10 +1,11 @@
 /**
- * Логгер MCP-сервера. Все локальные логи идут в stderr — stdout зарезервирован
- * под протокол MCP (JSON-RPC). Любой console.log в stdout сломал бы транспорт.
+ * MCP server logger. All local logs go to stderr. The MCP transport reserves
+ * stdout for JSON-RPC messages, so a console.log call writing to stdout would
+ * break the transport.
  *
- * Дополнительно: если задекларирована capability `logging: {}` и установлен
- * server через `setLogServer`, события дублируются в хост через
- * `notifications/message` (MCP-протокол). Хост сам фильтрует по уровню.
+ * When the server declares the `logging: {}` capability and is registered
+ * through `setLogServer`, log events also go to the host through MCP
+ * `notifications/message` notifications. The host controls level filtering.
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 export type LogLevel = 'debug' | 'info' | 'warning' | 'error';

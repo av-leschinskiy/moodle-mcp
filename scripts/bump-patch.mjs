@@ -1,22 +1,15 @@
 #!/usr/bin/env node
 /**
- * Инкрементирует package.json#version patch-числом, если есть изменения в src/.
- * Запускается из pre-commit hook.
+ * The pre-commit hook increments the patch version for staged source changes.
+ * This gives bug reports an exact release identifier via moodle_site_info.
+ * BASE_COMMIT in stamp-version.mjs records the parent commit of the build.
  *
- * Зачем — НЕ для доставки. Раньше здесь было написано, что без бампа
- * `npx git+ssh://...` не подтягивает свежий код, потому что semver-cache npx
- * считает версию неизменной. Проверено на npm 11.16.0 (2026-07-30) — неверно:
- * для git-спецификации npx каждый раз резолвит HEAD у remote и переустанавливает
- * пакет при расхождении, а кэш `~/.npm/_npx/<хэш URL>` переиспользуется только
- * когда HEAD тот же. Эксперимент: коммит БЕЗ бампа версии подтянулся так же,
- * как коммит с бампом.
+ * For Git dependencies, npx resolves the remote HEAD on each invocation. It
+ * reinstalls when HEAD changes and reuses ~/.npm/_npx/<URL hash> when HEAD
+ * matches. With npm 11.16.0 (2026-07-30), new commits were picked up both
+ * with and without a version bump.
  *
- * Реальная польза бампа — наблюдаемость: `moodle_site_info` показывает разные
- * версии, и по багрепорту видно, обновился ли пользователь. Это же
- * единственная точная метка выпуска, потому что BASE_COMMIT из
- * stamp-version.mjs указывает на родительский коммит (см. комментарий там).
- *
- * Идемпотентность: если в стейдже нет файлов под src/ — выходит молча.
+ * A commit without eligible source changes leaves the version alone.
  */
 
 import { execSync } from 'node:child_process';
@@ -36,15 +29,14 @@ function git(args) {
   }
 }
 
-// Проверяем, есть ли в стейдже изменения src/ (то есть функциональные).
-// Чистые правки docs/dist/tests не bump-ят версию.
+// Only staged changes to production source qualify. Documentation, tests and
+// generated output can change independently.
 const staged = git('diff --cached --name-only');
 const stagedLines = staged.split('\n').filter(Boolean);
 
-// Если package.json уже в стейдже — пользователь сам редактирует версию
-// (например, для minor/major-bump). Не перезаписываем его выбор.
+// A staged package.json may contain a manual major or minor version bump.
 if (stagedLines.includes('package.json')) {
-  console.error('bump-patch: package.json уже в стейдже — оставляю ручную версию');
+  console.error('bump-patch: package.json is already staged. Keeping its version.');
   process.exit(0);
 }
 
@@ -61,6 +53,6 @@ const [major, minor, patch] = pkg.version.split('.').map(Number);
 const newVersion = `${major}.${minor}.${patch + 1}`;
 pkg.version = newVersion;
 
-// 2 пробела + перевод строки в конце — соответствует prettier-стилю
+// Match Prettier's two-space indentation and trailing newline.
 writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
 console.error(`bump-patch: ${major}.${minor}.${patch} → ${newVersion} (src/ changes detected)`);
